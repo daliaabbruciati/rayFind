@@ -13,6 +13,14 @@ struct SearchResult: Identifiable, Hashable {
 }
 
 /// Runs queries off the main thread and ranks the candidates.
+///
+/// Ranking uses strict quality tiers, so a closer match always beats a looser one:
+///   10000       exact name match
+///   7000-8000   name starts with the query
+///   5500-6500   query starts a word inside the name
+///   4200-5000   query appears anywhere inside the name
+///   1500-3500   all tokens appear, but not as a contiguous phrase
+///   < 1200      fuzzy subsequence fallback (always last)
 final class SearchEngine {
     private let db: Database
     private let queue = DispatchQueue(label: "rayfind.search", qos: .userInitiated)
@@ -30,12 +38,13 @@ final class SearchEngine {
         }
 
         queue.async { [db] in
-            let tokens = query.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-            var results = db.searchCandidates(tokens: tokens, limit: 400).map { SearchEngine.makeResult($0, query: query) }
+            let tokens = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            var results = db.searchCandidates(query: query, tokens: tokens, limit: 500)
+                .map { SearchEngine.makeResult($0, query: query, tokens: tokens) }
 
             // Fallback: typo-tolerant subsequence match when substring matching yields little.
             if results.count < 15 && query.count >= 3 {
-                let compact = String(query.filter { $0 != " " && $0 != "\t" })
+                let compact = String(query.filter { !$0.isWhitespace })
                 let existing = Set(results.map(\.path))
                 let fuzzy = db.fuzzyScan(compact, limit: 80)
                     .filter { !existing.contains($0.path) }
@@ -51,37 +60,50 @@ final class SearchEngine {
 
     // MARK: - Scoring
 
-    private static func makeResult(_ file: IndexedFile, query: String) -> SearchResult {
+    private static func makeResult(_ file: IndexedFile, query: String, tokens: [String]) -> SearchResult {
         let name = file.name.lowercased()
-        var score: Double
+        let lengthPenalty = min(Double(name.count), 120) * 0.8
+        let depthPenalty = min(Double(depth(of: file.path)), 20) * 2.0
 
+        var score: Double
         if name == query {
-            score = 1000
+            score = 10_000
         } else if name.hasPrefix(query) {
-            score = 750 - Double(name.count - query.count) * 1.5
+            score = 8_000 - Double(min(name.count - query.count, 100)) * 8
         } else if let range = name.range(of: query) {
             let position = name.distance(from: name.startIndex, to: range.lowerBound)
-            score = 500 - Double(position) * 6
             if isWordStart(name, at: range.lowerBound) {
-                score += 100
+                score = 6_500 - Double(min(position, 80)) * 10
+            } else {
+                score = 5_000 - Double(min(position, 80)) * 8
             }
         } else {
-            // All tokens are present, but not as a contiguous phrase.
-            score = 200
+            // Every token is present in the name, but not as one contiguous phrase.
+            score = 3_500
+            for token in tokens {
+                guard let range = name.range(of: token) else { continue }
+                let position = name.distance(from: name.startIndex, to: range.lowerBound)
+                score -= Double(min(position, 60)) * 5
+                if !isWordStart(name, at: range.lowerBound) {
+                    score -= 40
+                }
+            }
         }
 
-        score -= Double(name.count) * 0.6
-        score -= Double(depth(of: file.path)) * 1.2
-        if file.isDirectory { score -= 8 }
+        score -= lengthPenalty + depthPenalty
+        if file.isDirectory { score -= 25 }
+        score = max(score, 1_500)
         return result(from: file, score: score)
     }
 
     private static func makeFuzzyResult(_ file: IndexedFile, compact: String) -> SearchResult? {
         let name = file.name.lowercased()
-        guard let base = subsequenceScore(name: name, query: compact) else { return nil }
-        var score = base - Double(depth(of: file.path)) * 1.2
-        if file.isDirectory { score -= 8 }
-        return result(from: file, score: score)
+        guard let quality = subsequenceQuality(name: name, query: compact) else { return nil }
+        let lengthPenalty = min(Double(name.count), 120) * 0.5
+        let depthPenalty = min(Double(depth(of: file.path)), 20) * 2.0
+        var score = quality * 1_200 - lengthPenalty - depthPenalty
+        if file.isDirectory { score -= 25 }
+        return result(from: file, score: max(score, 0))
     }
 
     private static func result(from file: IndexedFile, score: Double) -> SearchResult {
@@ -106,9 +128,10 @@ final class SearchEngine {
         path.reduce(0) { $1 == "/" ? $0 + 1 : $0 }
     }
 
-    /// Returns nil when `query` is not a subsequence of `name`.
-    /// Rewards compact matches (few gaps) and consecutive characters.
-    private static func subsequenceScore(name: String, query: String) -> Double? {
+    /// Returns a 0...1 quality score when `query` is a subsequence of `name`,
+    /// or nil when it is not a match or the match is too scattered to be useful
+    /// (e.g. "kokko" matching a random "k...g...k...j" string).
+    private static func subsequenceQuality(name: String, query: String) -> Double? {
         let queryChars = Array(query)
         guard !queryChars.isEmpty else { return nil }
         var qi = 0
@@ -133,6 +156,11 @@ final class SearchEngine {
 
         let span = max(1, lastMatch - firstMatch + 1)
         let density = Double(queryChars.count) / Double(span)
-        return 150 * density + Double(consecutive) * 5 - Double(name.count) * 0.2
+        guard density >= 0.5, firstMatch <= 6 else { return nil }
+
+        let gaps = max(1, queryChars.count - 1)
+        let consecutiveRatio = min(1.0, Double(consecutive) / Double(gaps))
+        let startBonus = 1.0 - Double(min(firstMatch, 10)) / 10.0
+        return min(1.0, 0.6 * density + 0.25 * consecutiveRatio + 0.15 * startBonus)
     }
 }

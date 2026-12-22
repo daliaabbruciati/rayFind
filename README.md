@@ -10,10 +10,11 @@ RayFind is a minimal, Spotlight-style launcher for macOS that finds files by nam
 
 ## Features
 
-- **Instant search** over file and folder names, with prefix / substring / multi-token matching and a fuzzy fallback (e.g. `rnte` → `RayNote.md`)
+- **Instant search** over file and folder names, with tiered ranking: exact name → prefix → word start → substring → fuzzy fallback always last (e.g. `rnte` → `RayNote.md`). Closest matches can never be pushed down by loose fuzzy matches
 - **External volumes included**: USB sticks, SD cards and external disks are indexed automatically on mount
+- **Fast parallel scanning**: several workers walk directories with POSIX `opendir`/`lstat` and flush batches to SQLite; lookup indexes are rebuilt once after the first scan
 - **Live updates**: FSEvents keeps the index in sync on APFS/HFS+ volumes
-- **Spotlight-style floating panel**: keyboard-first, centered on the screen under the mouse
+- **Spotlight-style floating panel**: keyboard-first, centered on the screen under the mouse. Clicking other apps does not dismiss it or reset the search; `esc` hides it and the panel comes back with the previous query on the next `⌥⌘Space`
 - **Native and tiny**: Swift + SwiftUI/AppKit, no third-party dependencies (SQLite is built into macOS)
 - **Menu bar app**: no Dock icon, no clutter
 
@@ -62,7 +63,9 @@ RayFind starts indexing your home folder and all mounted external volumes. Index
 | `⏎` | Open the selected file or folder |
 | `⌘⏎` | Reveal it in Finder |
 | `⌘Y` | Quick Look preview |
-| `esc` | Close the panel |
+| `esc` | Hide the panel (the query is kept for next time) |
+
+The panel is a floating window: clicking another application leaves it visible and keeps the current query and results. Click back on the panel (or press `⌥⌘Space`) to continue searching where you left off; the text is selected so typing starts a new search.
 
 Click the magnifying-glass icon in the menu bar to open the panel, reindex everything, open settings, or quit.
 
@@ -91,9 +94,11 @@ SQLite index  ──►  Search engine (substring + fuzzy ranking, off the main 
 ```
 
 - The **home folder** is indexed from `~`; **external local volumes** are detected via `mountedVolumeURLs` and indexed on mount. System and network volumes are skipped.
+- Each scan runs on several worker threads using POSIX `opendir`/`lstat` instead of `FileManager.enumerator`, and batches rows into SQLite (2.500 per transaction). During a full scan the lookup indexes are dropped with `beginBulk()` and rebuilt once by `endBulk()`.
 - **FSEvents** reports changed paths with a short debounce; the indexer rescans only the affected files/folders.
 - **exFAT/FAT32** drives do not deliver reliable FSEvents, so they are rescanned from scratch each time they are mounted.
-- Search never touches the filesystem: it queries SQLite by name (case-insensitive, all tokens must match) and ranks candidates in Swift by match quality, name length and path depth. A subsequence-based fuzzy pass kicks in only when substring results are scarce.
+- Search never touches the filesystem: it queries SQLite by name (case-insensitive, all tokens must match) and ranks candidates in Swift in strict quality tiers: exact match → prefix → word start → substring → multi-token phrase → fuzzy subsequence. A fuzzy pass (density-limited, so loose letter soup is rejected) kicks in only when substring results are scarce and can never outrank a real match.
+- The search runs off the main thread; stale completions are discarded via a generation counter, so fast typing never shows results for an older query.
 
 ## Project layout
 

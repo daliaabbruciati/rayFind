@@ -127,7 +127,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKey = GlobalHotKey()
         hotKey.onPressed = { [weak self] in
             guard let self else { return }
-            if self.panelController.panel.isVisible {
+            let panel = self.panelController.panel
+            if panel.isVisible && panel.isKeyWindow {
                 self.panelController.hide()
             } else {
                 self.panelController.show()

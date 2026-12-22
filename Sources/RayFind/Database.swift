@@ -32,6 +32,8 @@ final class Database {
             execute("PRAGMA journal_mode=WAL;")
             execute("PRAGMA synchronous=NORMAL;")
             execute("PRAGMA temp_store=MEMORY;")
+            execute("PRAGMA cache_size=-32000;")
+            execute("PRAGMA mmap_size=268435456;")
             createSchema()
         }
     }
@@ -64,8 +66,28 @@ final class Database {
         );
         CREATE INDEX IF NOT EXISTS idx_files_name_lower ON files(name_lower);
         CREATE INDEX IF NOT EXISTS idx_files_volume ON files(volume_id);
-        CREATE INDEX IF NOT EXISTS idx_files_ext ON files(ext);
+        DROP INDEX IF EXISTS idx_files_ext;
         """)
+    }
+
+    // MARK: - Bulk mode
+    //
+    // During a full scan the lookup indexes are dropped and rebuilt once at the
+    // end: inserting hundreds of thousands of rows without maintaining the
+    // name index is noticeably faster.
+
+    func beginBulk() {
+        queue.sync {
+            execute("DROP INDEX IF EXISTS idx_files_name_lower;")
+            execute("DROP INDEX IF EXISTS idx_files_volume;")
+        }
+    }
+
+    func endBulk() {
+        queue.sync {
+            execute("CREATE INDEX IF NOT EXISTS idx_files_name_lower ON files(name_lower);")
+            execute("CREATE INDEX IF NOT EXISTS idx_files_volume ON files(volume_id);")
+        }
     }
 
     // MARK: - Low level helpers (must be called on `queue`)
@@ -239,18 +261,29 @@ final class Database {
     // MARK: - Search
 
     /// Returns rows whose name contains all tokens (case-insensitive substring match).
-    func searchCandidates(tokens: [String], limit: Int) -> [IndexedFile] {
+    /// Exact and prefix matches are selected first, so they can never be cut off by the limit.
+    func searchCandidates(query: String, tokens: [String], limit: Int) -> [IndexedFile] {
         guard !tokens.isEmpty else { return [] }
         return queue.sync {
-            let whereClause = tokens.map { _ in "name_lower LIKE ? ESCAPE '\\'" }.joined(separator: " AND ")
-            let sql = "SELECT name, path, is_dir, ext, size, modified_at FROM files WHERE \(whereClause) ORDER BY length(name) ASC LIMIT \(limit)"
+            var binds: [Any] = []
+            let whereClause = tokens.map { token -> String in
+                binds.append("%" + Database.escapeLike(token) + "%")
+                return "name_lower LIKE ? ESCAPE '\\'"
+            }.joined(separator: " AND ")
+            binds.append(query)
+            binds.append(Database.escapeLike(query) + "%")
+            binds.append(limit)
+
+            let sql = """
+            SELECT name, path, is_dir, ext, size, modified_at FROM files
+            WHERE \(whereClause)
+            ORDER BY (name_lower = ?) DESC, (name_lower LIKE ? ESCAPE '\\') DESC, length(name) ASC
+            LIMIT ?
+            """
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
             defer { sqlite3_finalize(stmt) }
-            for (index, token) in tokens.enumerated() {
-                let pattern = "%" + Database.escapeLike(token) + "%"
-                sqlite3_bind_text(stmt, Int32(index + 1), pattern, -1, Database.transient)
-            }
+            bind(stmt, binds)
             var out: [IndexedFile] = []
             while sqlite3_step(stmt) == SQLITE_ROW {
                 out.append(readFile(stmt))

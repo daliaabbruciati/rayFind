@@ -336,6 +336,7 @@ struct SearchFieldRepresentable: NSViewRepresentable {
         field.cell?.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
         field.delegate = context.coordinator
+        state.searchField = field
         return field
     }
 
@@ -348,8 +349,9 @@ struct SearchFieldRepresentable: NSViewRepresentable {
 
         if context.coordinator.lastFocusToken != state.focusToken {
             context.coordinator.lastFocusToken = state.focusToken
+            let state = self.state
             DispatchQueue.main.async {
-                field.window?.makeFirstResponder(field)
+                state.focusSearchField(selectAll: true)
             }
         }
     }

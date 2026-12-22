@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 struct IndexProgress {
     let volumeName: String
@@ -13,7 +14,10 @@ struct VolumeTarget {
 }
 
 /// Scans the home folder and external volumes into the SQLite index.
-/// All work happens serially on a private utility queue.
+///
+/// All operations run serially on a private utility queue. A single scan uses
+/// several worker threads that walk directories with POSIX `opendir`/`lstat`
+/// (much lighter than `FileManager.enumerator`) and flush batches to SQLite.
 final class Indexer {
     private let db: Database
     private let settings: Settings
@@ -31,7 +35,7 @@ final class Indexer {
     init(db: Database, settings: Settings) {
         self.db = db
         self.settings = settings
-        self.homePath = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path
+        self.homePath = Indexer.normalize(NSHomeDirectory())
     }
 
     // MARK: - Volume discovery
@@ -96,10 +100,12 @@ final class Indexer {
                 self.db.removeVolume(path: existing)
             }
 
+            self.db.beginBulk()
             for target in targets {
                 let volumeId = self.db.upsertVolume(path: target.path, name: target.name, isRemovable: target.isRemovable)
                 self.scan(root: target.path, volumeId: volumeId, volumeName: target.name, reset: true, insertRoot: false)
             }
+            self.db.endBulk()
 
             self.report(nil)
             self.notifyFinished()
@@ -111,8 +117,11 @@ final class Indexer {
     func indexVolume(_ target: VolumeTarget) {
         queue.async { [weak self] in
             guard let self else { return }
-            let volumeId = self.db.upsertVolume(path: target.path, name: target.name, isRemovable: target.isRemovable)
-            self.scan(root: target.path, volumeId: volumeId, volumeName: target.name, reset: true, insertRoot: false)
+            let path = Indexer.normalize(target.path)
+            let volumeId = self.db.upsertVolume(path: path, name: target.name, isRemovable: target.isRemovable)
+            self.db.beginBulk()
+            self.scan(root: path, volumeId: volumeId, volumeName: target.name, reset: true, insertRoot: false)
+            self.db.endBulk()
             self.report(nil)
             self.notifyFinished()
             DispatchQueue.main.async { self.onRootsChanged?() }
@@ -120,26 +129,6 @@ final class Indexer {
     }
 
     /// Removes a volume and all its files from the index.
-    /// Canonicalizes a path with realpath so stored and incoming paths always match,
-    /// even when the path no longer exists (e.g. a deleted file).
-    static func normalize(_ path: String) -> String {
-        var current = path
-        var suffix: [String] = []
-        while current != "/" && !current.isEmpty {
-            if let resolved = realpath(current, nil) {
-                var result = String(cString: resolved)
-                free(resolved)
-                for component in suffix.reversed() {
-                    result = (result as NSString).appendingPathComponent(component)
-                }
-                return result
-            }
-            suffix.append((current as NSString).lastPathComponent)
-            current = (current as NSString).deletingLastPathComponent
-        }
-        return "/"
-    }
-
     func removeVolume(path: String) {
         let normalized = Indexer.normalize(path)
         queue.async { [weak self] in
@@ -188,105 +177,230 @@ final class Indexer {
         }
     }
 
-    // MARK: - Scanning
+    // MARK: - Path helpers
+
+    /// Canonicalizes a path with realpath so stored and incoming paths always match,
+    /// even when the path no longer exists (e.g. a deleted file).
+    static func normalize(_ path: String) -> String {
+        var current = path
+        var suffix: [String] = []
+        while current != "/" && !current.isEmpty {
+            if let resolved = realpath(current, nil) {
+                var result = String(cString: resolved)
+                free(resolved)
+                for component in suffix.reversed() {
+                    result = (result as NSString).appendingPathComponent(component)
+                }
+                return result
+            }
+            suffix.append((current as NSString).lastPathComponent)
+            current = (current as NSString).deletingLastPathComponent
+        }
+        return "/"
+    }
+
+    static func fileExtension(of name: String) -> String {
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return "" }
+        let ext = name[name.index(after: dot)...]
+        return ext.isEmpty ? "" : ext.lowercased()
+    }
+
+    // MARK: - Concurrent scanning
+
+    private final class ScanState {
+        let volumeId: Int64
+        let excludedNames: Set<String>
+        let excludedSubpaths: [String]
+        let condition = NSCondition()
+
+        var stack: [String] = []
+        var activeWorkers = 0
+        var scanned = 0
+
+        init(volumeId: Int64, excludedNames: Set<String>, excludedSubpaths: [String], scanned: Int = 0) {
+            self.volumeId = volumeId
+            self.excludedNames = excludedNames
+            self.excludedSubpaths = excludedSubpaths
+            self.scanned = scanned
+        }
+
+        func addScanned(_ count: Int) {
+            condition.lock()
+            scanned += count
+            condition.unlock()
+        }
+
+        var scannedCount: Int {
+            condition.lock()
+            defer { condition.unlock() }
+            return scanned
+        }
+    }
 
     private func scan(root: String, volumeId: Int64, volumeName: String, reset: Bool, insertRoot: Bool) {
         let fm = FileManager.default
-        let rootURL = URL(fileURLWithPath: root)
-
         if reset {
             db.deletePrefix(path: root)
         }
 
-        var batch: [IndexedFile] = []
-        batch.reserveCapacity(3000)
-        var scanned = 0
-        var lastReport = Date.distantPast
-
+        var initialScanned = 0
         if insertRoot {
             var isDirectory: ObjCBool = false
-            guard fm.fileExists(atPath: root, isDirectory: &isDirectory) else { return }
-            if let file = fileInfo(path: root) {
-                batch.append(file)
-                scanned += 1
-                if !isDirectory.boolValue {
-                    db.insertBatch(batch, volumeId: volumeId)
-                    report(IndexProgress(volumeName: volumeName, scanned: scanned, currentPath: root))
-                    return
-                }
+            guard fm.fileExists(atPath: root, isDirectory: &isDirectory), let file = fileInfo(path: root) else { return }
+            db.insertBatch([file], volumeId: volumeId)
+            initialScanned = 1
+            if !isDirectory.boolValue {
+                report(IndexProgress(volumeName: volumeName, scanned: 1, currentPath: root))
+                return
             }
         }
 
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
-        guard let enumerator = fm.enumerator(
-            at: rootURL,
-            includingPropertiesForKeys: Array(keys),
-            options: [.skipsPackageDescendants],
-            errorHandler: { _, _ in true }
-        ) else { return }
+        var rootIsDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: root, isDirectory: &rootIsDirectory), rootIsDirectory.boolValue else {
+            report(IndexProgress(volumeName: volumeName, scanned: initialScanned, currentPath: root))
+            return
+        }
 
-        let excludedNames = settings.excludedNames
-        let excludedSubpaths = settings.excludedSubpaths
+        let state = ScanState(
+            volumeId: volumeId,
+            excludedNames: settings.excludedNames,
+            excludedSubpaths: settings.excludedSubpaths,
+            scanned: initialScanned
+        )
+        state.stack = [root]
 
-        for case let url as URL in enumerator {
-            let name = url.lastPathComponent
-            let path = url.path
-
-            if excludedNames.contains(name) || excludedSubpaths.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
-                enumerator.skipDescendants()
-                continue
+        let workerCount = min(6, max(2, ProcessInfo.processInfo.activeProcessorCount - 1))
+        let group = DispatchGroup()
+        for _ in 0..<workerCount {
+            group.enter()
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                self?.workerLoop(state)
+                group.leave()
             }
+        }
 
-            guard let values = try? url.resourceValues(forKeys: keys) else { continue }
-            if values.isSymbolicLink == true {
-                if values.isDirectory == true { enumerator.skipDescendants() }
-                continue
+        while group.wait(timeout: .now() + 0.15) == .timedOut {
+            report(IndexProgress(volumeName: volumeName, scanned: state.scannedCount, currentPath: root))
+        }
+        report(IndexProgress(volumeName: volumeName, scanned: state.scannedCount, currentPath: root))
+    }
+
+    private func workerLoop(_ state: ScanState) {
+        var batch: [IndexedFile] = []
+        batch.reserveCapacity(2500)
+        let db = self.db
+
+        while true {
+            state.condition.lock()
+            while state.stack.isEmpty && state.activeWorkers > 0 {
+                state.condition.wait()
             }
+            if state.stack.isEmpty && state.activeWorkers == 0 {
+                state.condition.unlock()
+                break
+            }
+            let directory = state.stack.removeLast()
+            state.activeWorkers += 1
+            state.condition.unlock()
 
-            let isDirectory = values.isDirectory ?? false
-            let file = IndexedFile(
-                path: path,
-                name: name,
-                isDirectory: isDirectory,
-                ext: isDirectory ? "" : url.pathExtension.lowercased(),
-                size: Int64(values.fileSize ?? 0),
-                modifiedAt: values.contentModificationDate?.timeIntervalSince1970 ?? 0
-            )
-            batch.append(file)
-            scanned += 1
-
-            if batch.count >= 3000 {
-                db.insertBatch(batch, volumeId: volumeId)
+            let (subdirectories, count) = readDirectory(directory, state: state, batch: &batch)
+            if count > 0 {
+                state.addScanned(count)
+            }
+            if batch.count >= 2500 {
+                db.insertBatch(batch, volumeId: state.volumeId)
                 batch.removeAll(keepingCapacity: true)
             }
 
-            if scanned % 300 == 0 {
-                let now = Date()
-                if now.timeIntervalSince(lastReport) > 0.2 {
-                    lastReport = now
-                    report(IndexProgress(volumeName: volumeName, scanned: scanned, currentPath: path))
-                }
+            state.condition.lock()
+            state.activeWorkers -= 1
+            if !subdirectories.isEmpty {
+                state.stack.append(contentsOf: subdirectories)
             }
+            if state.activeWorkers == 0 || !subdirectories.isEmpty {
+                state.condition.broadcast()
+            }
+            state.condition.unlock()
         }
 
         if !batch.isEmpty {
-            db.insertBatch(batch, volumeId: volumeId)
+            db.insertBatch(batch, volumeId: state.volumeId)
         }
-        report(IndexProgress(volumeName: volumeName, scanned: scanned, currentPath: root))
+    }
+
+    /// Reads a single directory with POSIX calls. Subdirectories are returned
+    /// to the worker pool; every file/folder entry is appended to `batch`.
+    private func readDirectory(_ directory: String, state: ScanState, batch: inout [IndexedFile]) -> (subdirectories: [String], count: Int) {
+        guard let handle = opendir(directory) else { return ([], 0) }
+        defer { closedir(handle) }
+
+        var subdirectories: [String] = []
+        var count = 0
+        let excludedNames = state.excludedNames
+        let excludedSubpaths = state.excludedSubpaths
+        let directoryPrefix = directory == "/" ? "/" : directory + "/"
+
+        while let entry = readdir(handle) {
+            let name = Indexer.entryName(entry)
+            if name == "." || name == ".." { continue }
+            if excludedNames.contains(name) { continue }
+
+            let fullPath = directoryPrefix + name
+            if excludedSubpaths.contains(where: { fullPath == $0 || fullPath.hasPrefix($0 + "/") }) { continue }
+
+            var info = Darwin.stat()
+            if lstat(fullPath, &info) != 0 { continue }
+
+            let mode = info.st_mode & 0o170000
+            if mode == 0o120000 { continue } // symbolic link
+            let isDirectory = mode == 0o040000
+            if !isDirectory && mode != 0o100000 { continue } // only regular files
+
+            if isDirectory {
+                subdirectories.append(fullPath)
+            }
+
+            let modified = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000
+            batch.append(IndexedFile(
+                path: fullPath,
+                name: name,
+                isDirectory: isDirectory,
+                ext: isDirectory ? "" : Indexer.fileExtension(of: name),
+                size: isDirectory ? 0 : Int64(info.st_size),
+                modifiedAt: modified
+            ))
+            count += 1
+        }
+        return (subdirectories, count)
+    }
+
+    private static func entryName(_ entry: UnsafeMutablePointer<dirent>) -> String {
+        var rawName = entry.pointee.d_name
+        let length = Int(entry.pointee.d_namlen)
+        let capacity = min(length + 1, MemoryLayout.size(ofValue: rawName))
+        return withUnsafePointer(to: &rawName) { pointer in
+            pointer.withMemoryRebound(to: CChar.self, capacity: capacity) { cString in
+                String(cString: cString)
+            }
+        }
     }
 
     private func fileInfo(path: String) -> IndexedFile? {
-        let url = URL(fileURLWithPath: path)
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
-        guard let values = try? url.resourceValues(forKeys: keys) else { return nil }
-        let isDirectory = values.isDirectory ?? false
+        var info = Darwin.stat()
+        guard lstat(path, &info) == 0 else { return nil }
+        let mode = info.st_mode & 0o170000
+        if mode == 0o120000 { return nil }
+        let isDirectory = mode == 0o040000
+        if !isDirectory && mode != 0o100000 { return nil }
+        let name = (path as NSString).lastPathComponent
+        let modified = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000
         return IndexedFile(
             path: path,
-            name: url.lastPathComponent,
+            name: name,
             isDirectory: isDirectory,
-            ext: isDirectory ? "" : url.pathExtension.lowercased(),
-            size: Int64(values.fileSize ?? 0),
-            modifiedAt: values.contentModificationDate?.timeIntervalSince1970 ?? 0
+            ext: isDirectory ? "" : Indexer.fileExtension(of: name),
+            size: isDirectory ? 0 : Int64(info.st_size),
+            modifiedAt: modified
         )
     }
 

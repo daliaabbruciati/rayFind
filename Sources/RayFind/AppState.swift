@@ -16,6 +16,9 @@ final class AppState: ObservableObject {
     let indexer: Indexer
     let settings: Settings
 
+    /// Weak reference to the panel's search field, used to (re)focus it.
+    weak var searchField: NSTextField?
+
     private var searchGeneration = 0
 
     init(db: Database, engine: SearchEngine, indexer: Indexer, settings: Settings) {
@@ -34,15 +37,22 @@ final class AppState: ObservableObject {
 
     // MARK: - Panel lifecycle
 
-    func resetForShow() {
-        searchGeneration += 1
-        query = ""
-        results = []
-        selectedIndex = 0
-        progress = nil
+    /// Called every time the panel is shown. The previous query and results are
+    /// kept and refreshed, so the user never loses their search.
+    func prepareForShow() {
         hasFDA = Permissions.hasFullDiskAccess()
         refreshCount()
         focusToken += 1
+        rerunSearch()
+    }
+
+    /// Refocuses the search field inside the panel.
+    func focusSearchField(selectAll: Bool) {
+        guard let field = searchField, let window = field.window else { return }
+        window.makeFirstResponder(field)
+        if selectAll, let editor = field.currentEditor() {
+            editor.selectedRange = NSRange(location: 0, length: (field.stringValue as NSString).length)
+        }
     }
 
     // MARK: - Search
@@ -50,19 +60,33 @@ final class AppState: ObservableObject {
     func setQuery(_ newQuery: String) {
         guard newQuery != query else { return }
         query = newQuery
+        startSearch(preserveSelection: false)
+    }
+
+    private func rerunSearch() {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        startSearch(preserveSelection: true)
+    }
+
+    private func startSearch(preserveSelection: Bool) {
         searchGeneration += 1
         let generation = searchGeneration
 
-        if newQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             results = []
             selectedIndex = 0
             return
         }
 
-        engine.search(newQuery) { [weak self] newResults in
+        let previousPath = preserveSelection ? selectedResult?.path : nil
+        engine.search(query) { [weak self] newResults in
             guard let self, generation == self.searchGeneration else { return }
             self.results = newResults
-            self.selectedIndex = 0
+            if let previousPath, let index = newResults.firstIndex(where: { $0.path == previousPath }) {
+                self.selectedIndex = index
+            } else {
+                self.selectedIndex = 0
+            }
         }
     }
 

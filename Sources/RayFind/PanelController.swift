@@ -16,7 +16,6 @@ final class PanelController: NSObject, NSWindowDelegate, QLPreviewPanelDataSourc
     var onRecheckPermissions: (() -> Void)?
 
     private var keyMonitor: Any?
-    private var globalMonitor: Any?
     private var quickLookURL: URL?
 
     init(state: AppState) {
@@ -57,20 +56,33 @@ final class PanelController: NSObject, NSWindowDelegate, QLPreviewPanelDataSourc
 
     // MARK: - Show / hide
 
+    /// Shows the panel without discarding the previous search. The query and
+    /// results stay visible, the text is selected so typing starts a new search
+    /// only when the user actually types.
     func show() {
-        state.resetForShow()
+        state.prepareForShow()
         positionPanel()
         installMonitorsIfNeeded()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async { [weak self] in
+            self?.state.focusSearchField(selectAll: true)
+        }
     }
 
+    /// Hides the panel (Esc, hot key, after opening a file). The current search
+    /// is preserved and restored the next time the panel is shown.
     func hide() {
         if let preview = QLPreviewPanel.shared(), preview.isVisible {
             preview.orderOut(nil)
         }
         panel.orderOut(nil)
-        state.setQuery("")
+    }
+
+    /// Clicking the panel while another app is active must give the keyboard
+    /// back to the search field without losing the current query.
+    func windowDidBecomeKey(_ notification: Notification) {
+        state.focusSearchField(selectAll: false)
     }
 
     private func positionPanel() {
@@ -138,16 +150,8 @@ final class PanelController: NSObject, NSWindowDelegate, QLPreviewPanelDataSourc
                 return event
             }
         }
-
-        if globalMonitor == nil {
-            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                DispatchQueue.main.async {
-                    guard let self, self.panel.isVisible else { return }
-                    if QLPreviewPanel.shared()?.isVisible == true { return }
-                    self.hide()
-                }
-            }
-        }
+        // No global click monitor: clicking another app does NOT hide the panel
+        // and does NOT reset the search. Esc or the hot key hides it.
     }
 
     // MARK: - QLPreviewPanelDataSource / Delegate

@@ -1,0 +1,75 @@
+name: Bug report
+description: Report a problem with RayFind
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve RayFind! Please search existing issues first.
+        **Do not attach your `index.sqlite3`, real file listings, or other personal data.**
+        For security or privacy issues, use private vulnerability reporting instead (see SECURITY.md).
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+      description: Output of `sw_vers -productVersion` (for example 14.5 or 15.2).
+      placeholder: "14.7"
+    validations:
+      required: true
+  - type: input
+    id: rayfind-version
+    attributes:
+      label: RayFind version or commit
+      description: Commit hash (`git rev-parse --short HEAD`) or the version of the installed app.
+      placeholder: "e8f4631"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How are you running RayFind?
+      options:
+        - /Applications (built with ./scripts/build.sh --install)
+        - Local build (build/RayFind.app)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and its impact.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use placeholder names instead of your real files/paths.
+      placeholder: |
+        1. Press ⌥⌘Space
+        2. Type "..."
+        3. Press ↓ ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Screenshots, screen recordings or logs
+      description: Optional. Redact personal paths and file names.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I removed personal file names, paths and index data from this report.
+          required: true

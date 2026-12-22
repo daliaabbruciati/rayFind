@@ -2,6 +2,10 @@
 
 **Every file, at light speed.**
 
+[![CI](https://github.com/daliaabbruciati/rayFind/actions/workflows/ci.yml/badge.svg)](https://github.com/daliaabbruciati/rayFind/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![Platform: macOS 14+](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey.svg)](#requirements)
+
 RayFind is a minimal, Spotlight-style launcher for macOS that finds files and apps by name in **Downloads, Documents, Desktop and Applications**, plus **external drives** (USB sticks, SD cards, external SSDs). It keeps its own SQLite index, so it does not depend on Spotlight — which often fails or is slow on external volumes, especially exFAT/FAT32 drives.
 
 ```
@@ -111,10 +115,16 @@ SQLite index  ──►  Search engine (prefix/substring + fuzzy ranking, off th
 
 ```
 Package.swift
+LICENSE                  # Apache License 2.0
+NOTICE
+CONTRIBUTING.md
+CODE_OF_CONDUCT.md
+SECURITY.md
 Resources/Info.plist
 Resources/AppIcon.icns
 scripts/build.sh
 scripts/make_icon.swift    # regenerates the app icon
+.github/                   # CI workflow, issue templates, PR template
 Sources/RayFind/
 ├── main.swift            # NSApplication entry point
 ├── AppDelegate.swift     # menu bar item, global hotkey, volume observers, wiring
@@ -153,6 +163,28 @@ RayFind runs as a regular app with a single search window (`hidesOnDeactivate = 
 
 RayFind lives in the menu bar, so only one copy may run at a time. Launching the app again (from `/Applications`, from `build/`, or by double-clicking) does not create a second icon: the new process exits immediately and asks the running instance to show its panel. This prevents the classic "installed + local build" double-icon situation.
 
+## Contributing
+
+Contributions are welcome — bug reports, feature ideas, code, docs, tests and translations!
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, guidelines and how to verify changes.
+- Open bugs and feature requests with the GitHub issue templates; for larger features, please open an issue first so we can agree on scope and UX.
+- Fork the repository, create a branch from `main`, make a focused change and open a pull request using the template. CI builds the app on macOS for every PR.
+- Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Useful areas where help is appreciated: automated tests (ranking, indexing/exclusions, SQLite queries), UI localization, accessibility, refinements to QuickLook/Finder integration, and documentation with screenshots.
+
+## Security & privacy
+
+RayFind works completely offline: it does not use the network, has no telemetry and stores the index and preferences locally (`~/Library/Application Support/RayFind/index.sqlite3` and `UserDefaults`). File contents are never read or indexed — only names of files and folders in the configured locations.
+
+If you find a vulnerability or privacy issue, **do not open a public issue** and never attach your index or personal paths. Follow [SECURITY.md](SECURITY.md) to report it privately.
+
+## License
+
+RayFind is released under the [Apache License 2.0](LICENSE).
+Copyright 2026 Dalia Abbruciati — see [NOTICE](NOTICE).
+
 ## Limitations
 
 - File **names only**: file contents are not indexed.
@@ -160,3 +192,4 @@ RayFind lives in the menu bar, so only one copy may run at a time. Launching the
 - Network volumes are not indexed.
 - Excluded folder names are case-sensitive, like the macOS filesystem.
 - Rebuilding to a different path may require granting Full Disk Access again.
+- Local builds are ad-hoc signed and not notarized by Apple.

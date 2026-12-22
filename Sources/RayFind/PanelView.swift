@@ -113,7 +113,10 @@ struct PanelRootView: View {
     private var resultsList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 2) {
+                // At most 60 results: a plain VStack keeps every row realized so
+                // scrollTo() lands on the selected row immediately (no LazyVStack
+                // estimate lag while holding the arrow keys).
+                VStack(spacing: 2) {
                     ForEach(Array(state.results.enumerated()), id: \.element.id) { index, result in
                         ResultRow(result: result, selected: index == state.selectedIndex)
                             .id(index)
@@ -125,10 +128,22 @@ struct PanelRootView: View {
             }
             .scrollIndicators(.never)
             .onChange(of: state.selectedIndex) { _, newValue in
-                withAnimation(.easeOut(duration: 0.1)) {
-                    proxy.scrollTo(newValue, anchor: .center)
-                }
+                scrollInstantly(proxy, to: newValue)
             }
+            .onChange(of: state.results.map(\.path)) { _, _ in
+                scrollInstantly(proxy, to: state.selectedIndex)
+            }
+        }
+    }
+
+    /// Keeps the selected row on screen without animation: overlapping eased
+    /// scroll animations made the list trail behind fast arrow-key repeats.
+    private func scrollInstantly(_ proxy: ScrollViewProxy, to index: Int) {
+        guard state.results.indices.contains(index) else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            proxy.scrollTo(index, anchor: .center)
         }
     }
 

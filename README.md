@@ -1,0 +1,138 @@
+# RayFind
+
+**Every file, at light speed.**
+
+RayFind is a minimal, Spotlight-style launcher for macOS that finds files by name across your Mac **and external drives** (USB sticks, SD cards, external SSDs). It keeps its own SQLite index, so it does not depend on Spotlight — which often fails or is slow on external volumes, especially exFAT/FAT32 drives.
+
+```
+⌥⌘Space  →  type  →  ⏎
+```
+
+## Features
+
+- **Instant search** over file and folder names, with prefix / substring / multi-token matching and a fuzzy fallback (e.g. `rnte` → `RayNote.md`)
+- **External volumes included**: USB sticks, SD cards and external disks are indexed automatically on mount
+- **Live updates**: FSEvents keeps the index in sync on APFS/HFS+ volumes
+- **Spotlight-style floating panel**: keyboard-first, centered on the screen under the mouse
+- **Native and tiny**: Swift + SwiftUI/AppKit, no third-party dependencies (SQLite is built into macOS)
+- **Menu bar app**: no Dock icon, no clutter
+
+## Requirements
+
+- macOS 14 Sonoma or later
+- Xcode or the Xcode Command Line Tools (`xcode-select --install`)
+- Swift 5.9+ (bundled with the toolchain above)
+
+## Build & run
+
+```bash
+git clone https://github.com/daliaabbruciati/rayFind.git
+cd rayFind
+./scripts/build.sh            # builds build/RayFind.app and opens it
+```
+
+Recommended (keeps the Full Disk Access permission across rebuilds):
+
+```bash
+./scripts/build.sh --install  # builds, copies to /Applications and opens it
+```
+
+The app is built locally and ad-hoc signed — no Apple Developer account required.
+
+## First run: Full Disk Access
+
+macOS protects folders like `~/Library`, Mail and Safari behind **Full Disk Access**. Without it RayFind cannot see most of your files. On first launch the panel will guide you:
+
+1. Click **Apri Impostazioni di Sistema**
+2. Go to **Privacy & Security › Full Disk Access**
+3. Enable **RayFind**
+4. Click **Ricontrolla** in the panel
+
+RayFind starts indexing your home folder and all mounted external volumes. Indexing happens once; after that the index is updated incrementally. You can type while the first scan is still running.
+
+> Tip: install to `/Applications` before granting the permission. If you rebuild the app in a different location, macOS may ask for access again.
+
+## Usage
+
+| Shortcut | Action |
+|---|---|
+| `⌥⌘Space` | Open / close the RayFind panel (global) |
+| Type | Search file and folder names |
+| `↑` / `↓` | Move through results |
+| `⏎` | Open the selected file or folder |
+| `⌘⏎` | Reveal it in Finder |
+| `⌘Y` | Quick Look preview |
+| `esc` | Close the panel |
+
+Click the magnifying-glass icon in the menu bar to open the panel, reindex everything, open settings, or quit.
+
+## Settings
+
+- **Index external volumes** — on by default; turn off to index only your home folder
+- **Excluded folder names** — comma-separated names skipped anywhere in the tree (default: `.git, node_modules, .Trash, Caches, DerivedData, .Spotlight-V100, .fseventsd, .TemporaryItems, .DocumentRevisions-V100`)
+- **Reindex everything** — needed after changing exclusions
+- **Index location** — `~/Library/Application Support/RayFind/index.sqlite3`
+
+## How it works
+
+```
+Home folder + external volumes (/Volumes/*)
+        │
+        ▼
+Indexer (recursive scan, batched inserts)
+        │
+        ▼
+SQLite index  ──►  Search engine (substring + fuzzy ranking, off the main thread)
+        ▲                 │
+ FSEvents watcher         ▼
+ (live changes;       Floating NSPanel
+  rescan on mount     (SwiftUI)
+  for exFAT)
+```
+
+- The **home folder** is indexed from `~`; **external local volumes** are detected via `mountedVolumeURLs` and indexed on mount. System and network volumes are skipped.
+- **FSEvents** reports changed paths with a short debounce; the indexer rescans only the affected files/folders.
+- **exFAT/FAT32** drives do not deliver reliable FSEvents, so they are rescanned from scratch each time they are mounted.
+- Search never touches the filesystem: it queries SQLite by name (case-insensitive, all tokens must match) and ranks candidates in Swift by match quality, name length and path depth. A subsequence-based fuzzy pass kicks in only when substring results are scarce.
+
+## Project layout
+
+```
+Package.swift
+Resources/Info.plist
+scripts/build.sh
+Sources/RayFind/
+├── main.swift            # NSApplication entry point
+├── AppDelegate.swift     # menu bar item, global hotkey, volume observers, wiring
+├── AppState.swift        # observable UI state
+├── PanelController.swift # floating panel, event monitors, QuickLook
+├── PanelView.swift       # SwiftUI panel UI and search field
+├── Settings.swift        # preferences & exclusions
+├── SettingsView.swift    # settings window
+├── Permissions.swift     # Full Disk Access check & deep link
+├── Database.swift        # SQLite schema, batch inserts, queries
+├── Indexer.swift         # volume discovery and scanning
+├── FSEventsWatcher.swift # live filesystem events
+├── GlobalHotKey.swift    # Carbon global hotkey (⌥⌘Space)
+└── Search.swift          # search engine & ranking
+```
+
+## Development hooks
+
+Handy when working on the UI without granting permissions or touching your real index:
+
+```bash
+RAYFIND_ASSUME_FDA=1 RAYFIND_SHOW_PANEL=1 RAYFIND_DATA_DIR=/tmp/rayfind-dev \
+  build/RayFind.app/Contents/MacOS/RayFind
+```
+
+- `RAYFIND_ASSUME_FDA=1` — skip the Full Disk Access check
+- `RAYFIND_SHOW_PANEL=1` — open the panel at launch
+- `RAYFIND_DATA_DIR=...` — use a custom folder for `index.sqlite3`
+
+## Limitations
+
+- File **names only**: file contents are not indexed.
+- Network volumes are not indexed.
+- Excluded folder names are case-sensitive, like the macOS filesystem.
+- Rebuilding to a different path may require granting Full Disk Access again.

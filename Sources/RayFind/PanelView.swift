@@ -141,7 +141,7 @@ struct PanelRootView: View {
             Text("\(state.progress?.scanned ?? 0) file trovati finora")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-            Text("Puoi già digitare: i risultati compaiono man mano.")
+            Text("Puoi già digitare: i risultati compaiono appena l'indicizzazione è pronta.")
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
                 .padding(.top, 4)

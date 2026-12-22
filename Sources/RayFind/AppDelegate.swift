@@ -92,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.hasFDA = granted
         if granted && !isIndexingStarted {
             isIndexingStarted = true
-            state.indexer.indexEverything()
+            state.indexer.startup()
         }
     }
 
@@ -101,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.hasFDA = granted
         if granted && !isIndexingStarted {
             isIndexingStarted = true
-            state.indexer.indexEverything()
+            state.indexer.startup()
         } else if granted {
             state.refreshCount()
         }

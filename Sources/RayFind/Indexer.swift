@@ -85,27 +85,41 @@ final class Indexer {
 
     // MARK: - Public operations
 
-    /// Full reindex of the home folder and all eligible external volumes.
-    func indexEverything() {
+    /// Called at launch. Reuses the persisted index when the home volume is
+    /// already populated, so starting RayFind never wipes the data the user is
+    /// about to search. Only missing volumes are scanned; a full rebuild happens
+    /// on first run or when explicitly requested.
+    func startup() {
         queue.async { [weak self] in
             guard let self else { return }
-            var targets = [self.homeTarget()]
+            let home = self.homeTarget()
+            var targets = [home]
             if self.settings.indexExternalVolumes {
                 targets += self.externalTargets()
             }
 
-            // Forget volumes that are no longer mounted / enabled.
+            let existingVolumes = Set(self.db.allVolumePaths())
             let active = Set(targets.map(\.path))
-            for existing in self.db.allVolumePaths() where !active.contains(existing) {
+            for existing in existingVolumes where !active.contains(existing) {
                 self.db.removeVolume(path: existing)
             }
 
-            self.db.beginBulk()
-            for target in targets {
-                let volumeId = self.db.upsertVolume(path: target.path, name: target.name, isRemovable: target.isRemovable)
-                self.scan(root: target.path, volumeId: volumeId, volumeName: target.name, reset: true, insertRoot: false)
+            let homeId = self.db.volumeId(forPath: home.path)
+            let homeReady = existingVolumes.contains(home.path)
+                && (homeId.map { self.db.fileCount(volumeId: $0) > 0 } ?? false)
+            if !homeReady {
+                self.performFullReindex()
+                return
             }
-            self.db.endBulk()
+
+            for target in targets.dropFirst() {
+                let id = self.db.volumeId(forPath: target.path)
+                let ready = existingVolumes.contains(target.path)
+                    && (id.map { self.db.fileCount(volumeId: $0) > 0 } ?? false)
+                if ready { continue }
+                let volumeId = self.db.upsertVolume(path: target.path, name: target.name, isRemovable: target.isRemovable)
+                self.scan(root: target.path, volumeId: volumeId, volumeName: target.name, reset: true, insertRoot: false, store: self.db)
+            }
 
             self.report(nil)
             self.notifyFinished()
@@ -113,15 +127,47 @@ final class Indexer {
         }
     }
 
+    /// Full reindex of the home folder and all eligible external volumes, built
+    /// off to the side and swapped in atomically.
+    func indexEverything() {
+        queue.async { [weak self] in
+            self?.performFullReindex()
+        }
+    }
+
+    private func performFullReindex() {
+        var targets = [homeTarget()]
+        if settings.indexExternalVolumes {
+            targets += externalTargets()
+        }
+
+        var build: Database? = db.makeBuildDatabase()
+        if let staging = build {
+            staging.beginBulk()
+            for target in targets {
+                let volumeId = staging.upsertVolume(path: target.path, name: target.name, isRemovable: target.isRemovable)
+                scan(root: target.path, volumeId: volumeId, volumeName: target.name, reset: false, insertRoot: false, store: staging)
+            }
+            staging.endBulk()
+            staging.prepareForSwap()
+        }
+        // Release the staging connections so its file can replace the live index.
+        build = nil
+        db.adoptBuildDatabase()
+
+        report(nil)
+        notifyFinished()
+        DispatchQueue.main.async { self.onRootsChanged?() }
+    }
+
     /// Indexes a single external volume (e.g. after it has been mounted).
+    /// The live indexes are kept in place so search stays fast during the scan.
     func indexVolume(_ target: VolumeTarget) {
         queue.async { [weak self] in
             guard let self else { return }
             let path = Indexer.normalize(target.path)
             let volumeId = self.db.upsertVolume(path: path, name: target.name, isRemovable: target.isRemovable)
-            self.db.beginBulk()
-            self.scan(root: path, volumeId: volumeId, volumeName: target.name, reset: true, insertRoot: false)
-            self.db.endBulk()
+            self.scan(root: path, volumeId: volumeId, volumeName: target.name, reset: true, insertRoot: false, store: self.db)
             self.report(nil)
             self.notifyFinished()
             DispatchQueue.main.async { self.onRootsChanged?() }
@@ -158,7 +204,7 @@ final class Indexer {
                 var isDirectory: ObjCBool = false
                 if fm.fileExists(atPath: path, isDirectory: &isDirectory) {
                     if isDirectory.boolValue {
-                        self.scan(root: path, volumeId: volumeId, volumeName: "", reset: true, insertRoot: path != self.homePath)
+                        self.scan(root: path, volumeId: volumeId, volumeName: "", reset: true, insertRoot: path != self.homePath, store: self.db)
                     } else {
                         self.db.deletePrefix(path: path)
                         if let file = self.fileInfo(path: path) {
@@ -237,17 +283,17 @@ final class Indexer {
         }
     }
 
-    private func scan(root: String, volumeId: Int64, volumeName: String, reset: Bool, insertRoot: Bool) {
+    private func scan(root: String, volumeId: Int64, volumeName: String, reset: Bool, insertRoot: Bool, store: Database) {
         let fm = FileManager.default
         if reset {
-            db.deletePrefix(path: root)
+            store.deletePrefix(path: root)
         }
 
         var initialScanned = 0
         if insertRoot {
             var isDirectory: ObjCBool = false
             guard fm.fileExists(atPath: root, isDirectory: &isDirectory), let file = fileInfo(path: root) else { return }
-            db.insertBatch([file], volumeId: volumeId)
+            store.insertBatch([file], volumeId: volumeId)
             initialScanned = 1
             if !isDirectory.boolValue {
                 report(IndexProgress(volumeName: volumeName, scanned: 1, currentPath: root))
@@ -274,7 +320,7 @@ final class Indexer {
         for _ in 0..<workerCount {
             group.enter()
             DispatchQueue.global(qos: .utility).async { [weak self] in
-                self?.workerLoop(state)
+                self?.workerLoop(state, store: store)
                 group.leave()
             }
         }
@@ -285,10 +331,10 @@ final class Indexer {
         report(IndexProgress(volumeName: volumeName, scanned: state.scannedCount, currentPath: root))
     }
 
-    private func workerLoop(_ state: ScanState) {
+    private func workerLoop(_ state: ScanState, store: Database) {
         var batch: [IndexedFile] = []
         batch.reserveCapacity(2500)
-        let db = self.db
+        let db = store
 
         while true {
             state.condition.lock()

@@ -140,6 +140,9 @@ final class AppState: ObservableObject {
 
     func indexDidFinish(count: Int64) {
         indexCount = count
+        // The index may have just been replaced or updated (swap after a full
+        // rebuild, FSEvents, mounted volume): refresh the visible results.
+        rerunSearch()
     }
 
     func refreshCount() {

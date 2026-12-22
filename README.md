@@ -12,8 +12,8 @@ RayFind is a minimal, Spotlight-style launcher for macOS that finds files by nam
 
 - **Instant search** over file and folder names, with tiered ranking: exact name → prefix → word start → substring → fuzzy fallback always last (e.g. `rnte` → `RayNote.md`). Closest matches can never be pushed down by loose fuzzy matches
 - **External volumes included**: USB sticks, SD cards and external disks are indexed automatically on mount
-- **Fast parallel scanning**: several workers walk directories with POSIX `opendir`/`lstat` and flush batches to SQLite; lookup indexes are rebuilt once after the first scan
-- **Live updates**: FSEvents keeps the index in sync on APFS/HFS+ volumes
+- **Fast parallel scanning**: several workers walk directories with POSIX `opendir`/`lstat` and flush batches to SQLite; full rebuilds happen in a staging file and are swapped in atomically, so search stays usable during indexing
+- **Live updates**: FSEvents keeps the index in sync on APFS/HFS+ volumes; the persisted index is reused on launch
 - **Hides when you leave, easy to come back**: clicking another app hides the panel, but RayFind stays among your open apps (Dock, `⌘Tab`, Mission Control / App Exposé). Return via those gestures or `⌥⌘Space` and the previous query and results are still there
 - **Movable like a real window**: drag the grabber at the top (or any empty area) with the mouse; the position is remembered
 - **Native and tiny**: Swift + SwiftUI/AppKit, no third-party dependencies (SQLite is built into macOS)
@@ -50,7 +50,7 @@ macOS protects folders like `~/Library`, Mail and Safari behind **Full Disk Acce
 3. Enable **RayFind**
 4. Click **Ricontrolla** in the panel
 
-RayFind starts indexing your home folder and all mounted external volumes. Indexing happens once; after that the index is updated incrementally. You can type while the first scan is still running.
+RayFind starts indexing your home folder and all mounted external volumes. You can type while the first scan is running: the panel shows the indexing progress and automatically refreshes the results as soon as the scan finishes. On later launches the existing index is reused immediately — opening RayFind never wipes it — and only missing volumes are scanned. A full rebuild is built in the background and swapped in, so the previous index remains searchable until the new one is ready.
 
 > Tip: install to `/Applications` before granting the permission. If you rebuild the app in a different location, macOS may ask for access again.
 
@@ -95,7 +95,8 @@ SQLite index  ──►  Search engine (substring + fuzzy ranking, off the main 
 ```
 
 - The **home folder** is indexed from `~`; **external local volumes** are detected via `mountedVolumeURLs` and indexed on mount. System and network volumes are skipped.
-- Each scan runs on several worker threads using POSIX `opendir`/`lstat` instead of `FileManager.enumerator`, and batches rows into SQLite (2.500 per transaction). During a full scan the lookup indexes are dropped with `beginBulk()` and rebuilt once by `endBulk()`.
+- Each scan runs on several worker threads using POSIX `opendir`/`lstat` instead of `FileManager.enumerator`, and batches rows into SQLite (2.500 per transaction). A full rebuild writes into a staging SQLite file (`index.sqlite3.building`) with lookup indexes dropped during insertion (`beginBulk()`/`endBulk()`) and atomically replaces the live index at the end; searches keep using the complete previous index in the meantime. Incremental FSEvents updates and mounted-volume scans write to the live index directly, without dropping its indexes.
+- **Launching** reuses the persisted index when the home volume is already populated; a full rebuild happens on first run or when choosing *Reindex everything*. Whenever indexing finishes or updates the index, the visible search is automatically refreshed, so results never stay stuck on an older query.
 - **FSEvents** reports changed paths with a short debounce; the indexer rescans only the affected files/folders.
 - **exFAT/FAT32** drives do not deliver reliable FSEvents, so they are rescanned from scratch each time they are mounted.
 - Search never touches the filesystem: it queries SQLite by name (case-insensitive, all tokens must match) and ranks candidates in Swift in strict quality tiers: exact match → prefix → word start → substring → multi-token phrase → fuzzy subsequence. A fuzzy pass (density-limited, so loose letter soup is rejected) kicks in only when substring results are scarce and can never outrank a real match.

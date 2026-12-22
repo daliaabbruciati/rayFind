@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import Darwin
 
 /// A single file or folder stored in the search index.
 struct IndexedFile {
@@ -14,6 +15,7 @@ struct IndexedFile {
 /// SQLite-backed index of file names. Thread-safe: every public method
 /// serializes on a private queue, and SQLite itself runs in serialized mode.
 final class Database {
+    let path: String
     private var db: OpaquePointer?
     /// Second read-only connection used only for the slow fuzzy scan, so it
     /// never blocks the fast search queries.
@@ -23,38 +25,101 @@ final class Database {
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     init(path: String) {
-        queue.sync {
-            var handle: OpaquePointer?
-            let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
-            if sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK {
-                db = handle
-            } else {
-                NSLog("RayFind: unable to open database at \(path): \(String(cString: sqlite3_errmsg(handle)))")
-                if let handle { sqlite3_close(handle) }
-                return
-            }
-            execute("PRAGMA journal_mode=WAL;")
-            execute("PRAGMA synchronous=NORMAL;")
-            execute("PRAGMA temp_store=MEMORY;")
-            execute("PRAGMA cache_size=-32000;")
-            execute("PRAGMA mmap_size=268435456;")
-            createSchema()
-        }
-
-        fuzzyQueue.sync {
-            var handle: OpaquePointer?
-            let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
-            if sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK {
-                fuzzyDb = handle
-            } else {
-                if let handle { sqlite3_close(handle) }
-            }
-        }
+        self.path = path
+        queue.sync { self.openMainLocked() }
+        fuzzyQueue.sync { self.openFuzzyLocked() }
     }
 
     deinit {
         if let fuzzyDb { sqlite3_close(fuzzyDb) }
         if let db { sqlite3_close(db) }
+    }
+
+    private func openMainLocked() {
+        var handle: OpaquePointer?
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        if sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK {
+            db = handle
+        } else {
+            NSLog("RayFind: unable to open database at \(path): \(String(cString: sqlite3_errmsg(handle)))")
+            if let handle { sqlite3_close(handle) }
+            db = nil
+            return
+        }
+        execute("PRAGMA journal_mode=WAL;")
+        execute("PRAGMA synchronous=NORMAL;")
+        execute("PRAGMA temp_store=MEMORY;")
+        execute("PRAGMA cache_size=-32000;")
+        execute("PRAGMA mmap_size=268435456;")
+        createSchema()
+    }
+
+    private func openFuzzyLocked() {
+        var handle: OpaquePointer?
+        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
+        if sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK {
+            fuzzyDb = handle
+        } else {
+            if let handle { sqlite3_close(handle) }
+            fuzzyDb = nil
+        }
+    }
+
+    // MARK: - Shadow build & atomic swap
+    //
+    // A full reindex writes into a separate staging file, so the live index
+    // stays complete and fast while hundreds of thousands of rows are scanned.
+    // At the end the staging file replaces the live one in a single rename.
+
+    /// Creates an empty staging database next to the live index.
+    func makeBuildDatabase() -> Database {
+        let buildPath = path + ".building"
+        removeSidecars(for: buildPath)
+        try? FileManager.default.removeItem(atPath: buildPath)
+        return Database(path: buildPath)
+    }
+
+    /// Flushes the staging database WAL before its last connection is closed.
+    func prepareForSwap() {
+        queue.sync { execute("PRAGMA wal_checkpoint(TRUNCATE);") }
+    }
+
+    /// Replaces the live index file with the staging one and reopens both
+    /// connections. Searches wait only for the rename, never for a full scan.
+    @discardableResult
+    func adoptBuildDatabase() -> Bool {
+        let buildPath = path + ".building"
+        removeSidecars(for: buildPath)
+
+        var succeeded = false
+        queue.sync {
+            execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            if let db {
+                sqlite3_close(db)
+                self.db = nil
+            }
+            fuzzyQueue.sync {
+                if let fuzzyDb {
+                    sqlite3_close(fuzzyDb)
+                    self.fuzzyDb = nil
+                }
+            }
+            removeSidecars(for: path)
+            if rename(buildPath, path) == 0 {
+                succeeded = true
+            } else {
+                NSLog("RayFind: unable to replace the index: \(String(cString: strerror(errno)))")
+            }
+            openMainLocked()
+            fuzzyQueue.sync { self.openFuzzyLocked() }
+        }
+        return succeeded
+    }
+
+    private func removeSidecars(for base: String) {
+        for suffix in ["-wal", "-shm", "-journal"] {
+            unlink(base + suffix)
+        }
     }
 
     // MARK: - Setup
@@ -271,6 +336,10 @@ final class Database {
 
     func totalCount() -> Int64 {
         queue.sync { intValue("SELECT COUNT(*) FROM files") ?? 0 }
+    }
+
+    func fileCount(volumeId: Int64) -> Int64 {
+        queue.sync { intValue("SELECT COUNT(*) FROM files WHERE volume_id = ?", [volumeId]) ?? 0 }
     }
 
     // MARK: - Search

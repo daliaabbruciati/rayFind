@@ -92,6 +92,16 @@ final class Indexer {
     func startup() {
         queue.async { [weak self] in
             guard let self else { return }
+
+            // After an update that changed the built-in exclusion rules, rebuild
+            // once off to the side so old internal-app entries disappear without
+            // interrupting searching.
+            if self.settings.needsPolicyReindex {
+                self.performFullReindex()
+                self.settings.markPolicyReindexDone()
+                return
+            }
+
             let home = self.homeTarget()
             var targets = [home]
             if self.settings.indexExternalVolumes {
@@ -190,7 +200,7 @@ final class Indexer {
         let normalized = paths.map(Indexer.normalize)
         queue.async { [weak self] in
             guard let self else { return }
-            let filtered = normalized.filter { !self.settings.isExcluded(path: $0) }
+            let filtered = normalized.filter { !self.settings.isExcluded(path: $0) && !Indexer.isIgnoredPath($0) }
             let sorted = Array(Set(filtered)).sorted { $0.count < $1.count }
             var roots: [String] = []
             for path in sorted where !roots.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
@@ -251,22 +261,40 @@ final class Indexer {
         return ext.isEmpty ? "" : ext.lowercased()
     }
 
+    /// Application/executable bundles: indexed as a single folder, never entered.
+    private static let packageExtensions: Set<String> = [
+        "app", "appex", "bundle", "framework", "kext", "plugin",
+        "prefpane", "qlgenerator", "saver", "service", "xpc"
+    ]
+
+    static func isPackageBundle(name: String) -> Bool {
+        packageExtensions.contains(fileExtension(of: name))
+    }
+
+    /// Hidden entries and anything inside an app bundle are app/system internals,
+    /// not user files, so incremental FSEvents updates skip them too.
+    static func isIgnoredPath(_ path: String) -> Bool {
+        let components = path.split(separator: "/").map(String.init)
+        if components.contains(where: { $0.hasPrefix(".") }) { return true }
+        return components.contains(where: { isPackageBundle(name: $0) })
+    }
+
     // MARK: - Concurrent scanning
 
     private final class ScanState {
         let volumeId: Int64
         let excludedNames: Set<String>
-        let excludedSubpaths: [String]
+        let settings: Settings
         let condition = NSCondition()
 
         var stack: [String] = []
         var activeWorkers = 0
         var scanned = 0
 
-        init(volumeId: Int64, excludedNames: Set<String>, excludedSubpaths: [String], scanned: Int = 0) {
+        init(volumeId: Int64, settings: Settings, scanned: Int = 0) {
             self.volumeId = volumeId
-            self.excludedNames = excludedNames
-            self.excludedSubpaths = excludedSubpaths
+            self.excludedNames = settings.excludedNames
+            self.settings = settings
             self.scanned = scanned
         }
 
@@ -309,8 +337,7 @@ final class Indexer {
 
         let state = ScanState(
             volumeId: volumeId,
-            excludedNames: settings.excludedNames,
-            excludedSubpaths: settings.excludedSubpaths,
+            settings: settings,
             scanned: initialScanned
         )
         state.stack = [root]
@@ -383,16 +410,17 @@ final class Indexer {
         var subdirectories: [String] = []
         var count = 0
         let excludedNames = state.excludedNames
-        let excludedSubpaths = state.excludedSubpaths
         let directoryPrefix = directory == "/" ? "/" : directory + "/"
 
         while let entry = readdir(handle) {
             let name = Indexer.entryName(entry)
             if name == "." || name == ".." { continue }
+            // Hidden files/folders (caches, app state, dotfiles) are system/app internals.
+            if name.hasPrefix(".") { continue }
             if excludedNames.contains(name) { continue }
 
             let fullPath = directoryPrefix + name
-            if excludedSubpaths.contains(where: { fullPath == $0 || fullPath.hasPrefix($0 + "/") }) { continue }
+            if state.settings.isExcludedSubpath(fullPath) { continue }
 
             var info = Darwin.stat()
             if lstat(fullPath, &info) != 0 { continue }
@@ -402,7 +430,8 @@ final class Indexer {
             let isDirectory = mode == 0o040000
             if !isDirectory && mode != 0o100000 { continue } // only regular files
 
-            if isDirectory {
+            // Show an .app/.bundle as a folder, but never index the app's internals.
+            if isDirectory && !Indexer.isPackageBundle(name: name) {
                 subdirectories.append(fullPath)
             }
 

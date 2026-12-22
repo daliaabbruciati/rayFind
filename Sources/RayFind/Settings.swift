@@ -7,6 +7,11 @@ final class Settings: ObservableObject {
 
     static let defaultExclusions = ".git, node_modules, .Trash, Caches, DerivedData, .Spotlight-V100, .fseventsd, .TemporaryItems, .DocumentRevisions-V100"
 
+    /// Bump when the built-in exclusion rules change so existing indexes are
+    /// rebuilt once and no longer contain internal app data.
+    static let exclusionPolicyVersion = 2
+    private static let policyVersionKey = "exclusionPolicyVersion"
+
     private let defaults: UserDefaults
 
     @Published var indexExternalVolumes: Bool {
@@ -44,14 +49,27 @@ final class Settings: ObservableObject {
         )
     }
 
-    /// Specific paths skipped inside the home folder.
-    var excludedSubpaths: [String] {
-        let home = NSHomeDirectory()
-        return [
-            "\(home)/Library/Developer",
-            "\(home)/Library/Logs",
-            "\(home)/Library/Application Support/RayFind"
-        ]
+    /// Inside `~/Library` everything is app/system internal data (WhatsApp media,
+    /// browser databases, app caches, plugins, pnpm/npm stores, …) and is skipped.
+    /// Only actual user-file locations kept inside Library stay searchable:
+    /// iCloud Drive (`Mobile Documents`) and cloud sync folders (`CloudStorage`).
+    static let libraryContentFolders: Set<String> = ["Mobile Documents", "CloudStorage"]
+
+    var needsPolicyReindex: Bool {
+        defaults.integer(forKey: Self.policyVersionKey) < Self.exclusionPolicyVersion
+    }
+
+    func markPolicyReindexDone() {
+        defaults.set(Self.exclusionPolicyVersion, forKey: Self.policyVersionKey)
+    }
+
+    /// True for paths inside `~/Library` that are not user-file locations.
+    func isExcludedSubpath(_ path: String) -> Bool {
+        let library = "\(NSHomeDirectory())/Library"
+        if path == library { return false }
+        guard path.hasPrefix(library + "/") else { return false }
+        let top = path.dropFirst(library.count + 1).split(separator: "/").first.map(String.init) ?? ""
+        return !Self.libraryContentFolders.contains(top)
     }
 
     func isExcluded(path: String) -> Bool {
@@ -60,6 +78,6 @@ final class Settings: ObservableObject {
         if components.contains(where: { names.contains(String($0)) }) {
             return true
         }
-        return excludedSubpaths.contains { path == $0 || path.hasPrefix($0 + "/") }
+        return isExcludedSubpath(path)
     }
 }

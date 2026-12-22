@@ -11,6 +11,7 @@ RayFind is a minimal, Spotlight-style launcher for macOS that finds files by nam
 ## Features
 
 - **Instant search** over file and folder names, with tiered ranking: exact name → prefix → word start → substring → fuzzy fallback always last (e.g. `rnte` → `RayNote.md`). Closest matches can never be pushed down by loose fuzzy matches
+- **Only your files, never app internals**: everything in `~/Library` except iCloud Drive and cloud-sync folders is skipped, along with hidden items and the contents of `.app`/bundle packages. WhatsApp media, Chrome databases, caches and pnpm/npm stores never appear in results
 - **External volumes included**: USB sticks, SD cards and external disks are indexed automatically on mount
 - **Fast parallel scanning**: several workers walk directories with POSIX `opendir`/`lstat` and flush batches to SQLite; full rebuilds happen in a staging file and are swapped in atomically, so search stays usable during indexing
 - **Live updates**: FSEvents keeps the index in sync on APFS/HFS+ volumes; the persisted index is reused on launch
@@ -74,7 +75,8 @@ Click the magnifying-glass icon in the menu bar to open the panel, reindex every
 
 - **Index external volumes** — on by default; turn off to index only your home folder
 - **Excluded folder names** — comma-separated names skipped anywhere in the tree (default: `.git, node_modules, .Trash, Caches, DerivedData, .Spotlight-V100, .fseventsd, .TemporaryItems, .DocumentRevisions-V100`)
-- **Reindex everything** — needed after changing exclusions
+- **Always excluded** — internal app/system data cannot be searched: all of `~/Library` except iCloud Drive (`Mobile Documents`) and cloud-sync folders (`CloudStorage`), hidden files/folders (names starting with `.`), and the contents of `.app`/bundle packages (the bundle itself stays visible as a folder). This keeps WhatsApp, Chrome, Mail, caches and package-manager stores out of the results
+- **Reindex everything** — needed after changing exclusions; after an app update that changes the built-in exclusion rules, RayFind rebuilds the index automatically once in the background
 - **Index location** — `~/Library/Application Support/RayFind/index.sqlite3`
 
 ## How it works
@@ -95,6 +97,7 @@ SQLite index  ──►  Search engine (substring + fuzzy ranking, off the main 
 ```
 
 - The **home folder** is indexed from `~`; **external local volumes** are detected via `mountedVolumeURLs` and indexed on mount. System and network volumes are skipped.
+- **Exclusions**: hidden entries (anything starting with `.`) are ignored; app packages (`.app`, `.framework`, `.bundle`, `.plugin`, `.xpc`, …) are indexed only as a single folder and never entered; inside `~/Library` only `Mobile Documents` (iCloud Drive) and `CloudStorage` (Dropbox/Google Drive/OneDrive sync folders) are traversed. Everything else in Library — `Group Containers` (WhatsApp), `Containers`, `Application Support` (Chrome, Slack), caches, Mail, Messages, Safari, package-manager stores — is skipped both during scans and for FSEvents updates. Exclusions are also enforced again after every policy change via `Settings.exclusionPolicyVersion`.
 - Each scan runs on several worker threads using POSIX `opendir`/`lstat` instead of `FileManager.enumerator`, and batches rows into SQLite (2.500 per transaction). A full rebuild writes into a staging SQLite file (`index.sqlite3.building`) with lookup indexes dropped during insertion (`beginBulk()`/`endBulk()`) and atomically replaces the live index at the end; searches keep using the complete previous index in the meantime. Incremental FSEvents updates and mounted-volume scans write to the live index directly, without dropping its indexes.
 - **Launching** reuses the persisted index when the home volume is already populated; a full rebuild happens on first run or when choosing *Reindex everything*. Whenever indexing finishes or updates the index, the visible search is automatically refreshed, so results never stay stuck on an older query.
 - **FSEvents** reports changed paths with a short debounce; the indexer rescans only the affected files/folders.

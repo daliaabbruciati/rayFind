@@ -18,7 +18,7 @@ struct SettingsView: View {
                         .font(.system(size: 12, weight: .medium))
                     TextField("", text: $settings.exclusionText)
                         .textFieldStyle(.roundedBorder)
-                    Text("Separati da virgola. Le modifiche hanno effetto dopo «Reindicizza tutto».")
+                    Text("Separati da virgola. Le modifiche hanno effetto dopo «Reindicizza tutto».\nSono sempre esclusi i dati interni delle app e di sistema (tutta ~/Library tranne iCloud Drive e le cartelle cloud sincronizzate), i bundle .app e i file/cartelle nascosti.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }

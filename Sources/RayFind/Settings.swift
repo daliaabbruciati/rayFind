@@ -9,7 +9,7 @@ final class Settings: ObservableObject {
 
     /// Bump when the built-in indexing scope or exclusion rules change so
     /// existing indexes are rebuilt once in the background.
-    static let exclusionPolicyVersion = 3
+    static let exclusionPolicyVersion = 4
     private static let policyVersionKey = "exclusionPolicyVersion"
 
     private let defaults: UserDefaults
@@ -29,13 +29,14 @@ final class Settings: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        // Policy 3 narrows indexing to Downloads, Documents, Desktop and
-        // Applications; external volumes become opt-in instead of on by default.
+        // External volumes are part of the default scope; older builds that
+        // turned them off are migrated back on once. Users can still opt out
+        // from Settings afterwards.
         if defaults.integer(forKey: Self.policyVersionKey) < Self.exclusionPolicyVersion {
-            defaults.set(false, forKey: Keys.indexExternalVolumes)
+            defaults.set(true, forKey: Keys.indexExternalVolumes)
         }
         if defaults.object(forKey: Keys.indexExternalVolumes) == nil {
-            defaults.set(false, forKey: Keys.indexExternalVolumes)
+            defaults.set(true, forKey: Keys.indexExternalVolumes)
         }
         if defaults.object(forKey: Keys.exclusionText) == nil {
             defaults.set(Settings.defaultExclusions, forKey: Keys.exclusionText)

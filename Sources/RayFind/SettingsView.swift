@@ -10,12 +10,12 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             section("Indicizzazione") {
-                Text("RayFind indicizza solo Download, Documenti, Desktop e le cartelle Applicazioni (/Applications, /System/Applications e ~/Applications). Le applicazioni sono voci singole: il loro contenuto interno non viene mai letto.")
+                Text("RayFind indicizza Download, Documenti, Desktop, le cartelle Applicazioni (/Applications, /System/Applications e ~/Applications) e i volumi esterni collegati. Le applicazioni sono voci singole: il loro contenuto interno non viene mai letto.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Toggle("Aggiungi anche i volumi esterni (pennette, dischi USB)", isOn: $settings.indexExternalVolumes)
+                Toggle("Indicizza i volumi esterni (pennette, dischi USB)", isOn: $settings.indexExternalVolumes)
                     .toggleStyle(.checkbox)
 
                 VStack(alignment: .leading, spacing: 6) {

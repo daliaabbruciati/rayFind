@@ -14,7 +14,7 @@ struct VolumeTarget {
 }
 
 /// Scans the configured index roots (Downloads, Documents, Desktop, Applications
-/// and opt-in external volumes) into the SQLite index.
+/// and external volumes) into the SQLite index.
 ///
 /// All operations run serially on a private utility queue. A single scan uses
 /// several worker threads that walk directories with POSIX `opendir`/`lstat`

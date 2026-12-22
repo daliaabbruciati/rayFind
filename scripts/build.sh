@@ -3,7 +3,8 @@
 #   ./scripts/build.sh            -> builds build/RayFind.app and launches it
 #   ./scripts/build.sh --no-open  -> builds build/RayFind.app without launching
 #   ./scripts/build.sh --install  -> copies to /Applications and launches it
-# Flags can be combined (e.g. --install --no-open).
+#   ./scripts/build.sh --universal -> builds a universal (arm64 + x86_64) binary
+# Flags can be combined (e.g. --install --no-open, --universal --no-open).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,23 +12,31 @@ APP_NAME="RayFind"
 CONFIG="release"
 INSTALL=0
 OPEN_AFTER=1
+UNIVERSAL=0
 
 for arg in "$@"; do
     case "$arg" in
         --install) INSTALL=1 ;;
         --no-open) OPEN_AFTER=0 ;;
+        --universal) UNIVERSAL=1 ;;
         *)
             echo "Unknown option: $arg" >&2
-            echo "Usage: $0 [--install] [--no-open]" >&2
+            echo "Usage: $0 [--install] [--no-open] [--universal]" >&2
             exit 2
             ;;
     esac
 done
 
-echo "Building $APP_NAME ($CONFIG)..."
-swift build -c "$CONFIG" --product "$APP_NAME"
+ARCH_FLAGS=()
+if [[ "$UNIVERSAL" -eq 1 ]]; then
+    ARCH_FLAGS=(--arch arm64 --arch x86_64)
+fi
 
-BIN_PATH="$(swift build -c "$CONFIG" --show-bin-path)/$APP_NAME"
+echo "Building $APP_NAME ($CONFIG)..."
+swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product "$APP_NAME"
+
+BIN_DIR="$(swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --show-bin-path --product "$APP_NAME")"
+BIN_PATH="$BIN_DIR/$APP_NAME"
 APP_DIR="build/$APP_NAME.app"
 
 rm -rf "$APP_DIR"

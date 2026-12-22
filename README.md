@@ -31,12 +31,26 @@ RayFind is a minimal, Spotlight-style launcher for macOS that finds files and ap
 - Xcode or the Xcode Command Line Tools (`xcode-select --install`)
 - Swift 5.9+ (bundled with the toolchain above)
 
+## Download & install
+
+Grab the latest prebuilt app from the [Releases page](https://github.com/daliaabbruciati/rayFind/releases/latest):
+
+1. Download `RayFind-0.1.0-macOS-universal.zip` (Intel + Apple Silicon, macOS 14+)
+2. Unzip it and move `RayFind.app` to `/Applications`
+3. Because local releases are **ad-hoc signed and not notarized by Apple**, the first launch may be blocked by Gatekeeper. Open it with right-click → **Open**, or remove the quarantine flag in Terminal:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/RayFind.app
+   ```
+   Alternatively build it locally from source (below) — no Gatekeeper warning.
+4. Follow the Full Disk Access onboarding on first launch.
+
 ## Build & run
 
 ```bash
 git clone https://github.com/daliaabbruciati/rayFind.git
 cd rayFind
 ./scripts/build.sh            # builds build/RayFind.app and opens it
+./scripts/build.sh --universal --no-open  # universal binary without launching
 ```
 
 Recommended (keeps the Full Disk Access permission across rebuilds):
@@ -117,6 +131,7 @@ SQLite index  ──►  Search engine (prefix/substring + fuzzy ranking, off th
 Package.swift
 LICENSE                  # Apache License 2.0
 NOTICE
+CHANGELOG.md
 CONTRIBUTING.md
 CODE_OF_CONDUCT.md
 SECURITY.md

@@ -27,15 +27,16 @@ for arg in "$@"; do
     esac
 done
 
-ARCH_FLAGS=()
+BUILD_ARGS=(-c "$CONFIG")
 if [[ "$UNIVERSAL" -eq 1 ]]; then
-    ARCH_FLAGS=(--arch arm64 --arch x86_64)
+    BUILD_ARGS+=(--arch arm64 --arch x86_64)
 fi
+BUILD_ARGS+=(--product "$APP_NAME")
 
 echo "Building $APP_NAME ($CONFIG)..."
-swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --product "$APP_NAME"
+swift build "${BUILD_ARGS[@]}"
 
-BIN_DIR="$(swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --show-bin-path --product "$APP_NAME")"
+BIN_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
 BIN_PATH="$BIN_DIR/$APP_NAME"
 APP_DIR="build/$APP_NAME.app"
 

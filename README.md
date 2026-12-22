@@ -129,6 +129,11 @@ RAYFIND_ASSUME_FDA=1 RAYFIND_SHOW_PANEL=1 RAYFIND_DATA_DIR=/tmp/rayfind-dev \
 - `RAYFIND_ASSUME_FDA=1` — skip the Full Disk Access check
 - `RAYFIND_SHOW_PANEL=1` — open the panel at launch
 - `RAYFIND_DATA_DIR=...` — use a custom folder for `index.sqlite3`
+- `RAYFIND_ALLOW_MULTIPLE=1` — bypass the single-instance guard
+
+## Single instance
+
+RayFind lives in the menu bar, so only one copy may run at a time. Launching the app again (from `/Applications`, from `build/`, or by double-clicking) does not create a second icon: the new process exits immediately and asks the running instance to show its panel. This prevents the classic "installed + local build" double-icon situation.
 
 ## Limitations
 

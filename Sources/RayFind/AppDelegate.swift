@@ -44,6 +44,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupHotKey()
         setupWorkspaceObservers()
 
+        // A second launch attempt (e.g. double-click while already running) forwards here.
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleShowPanelNotification(_:)),
+            name: .rayFindShowPanel,
+            object: nil
+        )
+
         state.refreshCount()
         checkPermissionsAndStart()
 
@@ -161,6 +169,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(quitItem)
 
         statusItem.menu = menu
+    }
+
+    @objc private func handleShowPanelNotification(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            self?.panelController.show()
+        }
     }
 
     @objc private func showPanelAction() {

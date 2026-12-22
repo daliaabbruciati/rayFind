@@ -35,14 +35,19 @@ RayFind is a minimal, Spotlight-style launcher for macOS that finds files and ap
 
 Grab the latest prebuilt app from the [Releases page](https://github.com/daliaabbruciati/rayFind/releases/latest):
 
-1. Download `RayFind-0.1.0-macOS-universal.zip` (Intel + Apple Silicon, macOS 14+)
+1. Download the latest `RayFind-<version>-macOS-universal.zip` (Intel + Apple Silicon, macOS 14+)
 2. Unzip it and move `RayFind.app` to `/Applications`
-3. Because local releases are **ad-hoc signed and not notarized by Apple**, the first launch may be blocked by Gatekeeper. Open it with right-click → **Open**, or remove the quarantine flag in Terminal:
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/RayFind.app
-   ```
-   Alternatively build it locally from source (below) — no Gatekeeper warning.
-4. Follow the Full Disk Access onboarding on first launch.
+3. Launch RayFind. If macOS blocks the first launch, see **Gatekeeper** below.
+4. Grant **Full Disk Access** when the panel asks for it (see [First run: Full Disk Access](#first-run-full-disk-access)).
+
+> **⚠️ Before the first launch — two things to know**
+>
+> - **Gatekeeper / "damaged" warning**: release builds are **ad-hoc signed and not notarized by Apple**. On the first launch macOS may say it cannot verify the app or that it is damaged. Open it with **right-click → Open** (or *System Settings → Privacy & Security → Open Anyway*), or remove the quarantine flag in Terminal:
+>   ```bash
+>   xattr -dr com.apple.quarantine /Applications/RayFind.app
+>   ```
+>   Only do this for the official release downloaded from this repository. Alternatively build from source below — no Gatekeeper warning.
+> - **Full Disk Access**: RayFind needs it to read `Desktop`, `Documents`, `Downloads` and external drives. Enable RayFind in *System Settings → Privacy & Security → Full Disk Access*, then click **Ricontrolla** in the panel. Without it the panel shows the onboarding screen and cannot search.
 
 ## Build & run
 
@@ -73,6 +78,33 @@ macOS protects folders like Desktop, Documents, Downloads and Library behind **F
 RayFind starts indexing your Downloads, Documents, Desktop and Applications folders, plus any external volume already mounted (and any drive plugged in later). You can type while the first scan is running: the panel shows the indexing progress and automatically refreshes the results as soon as the scan finishes. On later launches the existing index is reused immediately — opening RayFind never wipes it — and only missing roots are scanned. A full rebuild is built in the background and swapped in, so the previous index remains searchable until the new one is ready.
 
 > Tip: install to `/Applications` before granting the permission. If you rebuild the app in a different location, macOS may ask for access again.
+
+## Troubleshooting
+
+### macOS says RayFind is damaged, cannot be opened, or cannot verify the developer
+
+This is expected for local releases: the app is **ad-hoc signed and not notarized by Apple** (there is no paid Apple Developer certificate yet). Make sure you downloaded the zip from this repository's [Releases page](https://github.com/daliaabbruciati/rayFind/releases/latest), move `RayFind.app` to `/Applications`, then either:
+
+- right-click `RayFind.app` → **Open**, then confirm **Open** in the dialog; or
+- go to *System Settings → Privacy & Security* and click **Open Anyway**; or
+- remove the quarantine flag in Terminal:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/RayFind.app
+  ```
+
+If you prefer to avoid Gatekeeper entirely, build locally from source with `./scripts/build.sh --install`.
+
+### The RayFind panel only shows the Full Disk Access screen
+
+RayFind cannot see your files until it has Full Disk Access. Open *System Settings → Privacy & Security → Full Disk Access*, enable the toggle next to **RayFind**, then press **Ricontrolla** in the panel. Do not drag `RayFind.app` elsewhere or rebuild it between enabling the toggle and clicking **Ricontrolla**; if you do, re-enable access for the new copy. Your existing index is preserved.
+
+### After an update or rebuild, macOS asks for Full Disk Access again
+
+Ad-hoc signatures change whenever the app is rebuilt, so macOS treats it as a new app and asks for permission again. Enable RayFind again in *Full Disk Access* and click **Ricontrolla**: the existing index is reused (or rebuilt once in the background if the indexing scope changed), it is not lost.
+
+### An external drive does not appear in results
+
+Check that **Indicizza i volumi esterni (pennette, dischi USB)** is enabled in RayFind Settings and that the disk is mounted in Finder. Newly mounted volumes are scanned automatically; you can also reopen Settings and choose **Reindicizza tutto** if the drive was plugged in before enabling the option.
 
 ## Usage
 

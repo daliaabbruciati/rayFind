@@ -15,7 +15,11 @@ struct IndexedFile {
 /// serializes on a private queue, and SQLite itself runs in serialized mode.
 final class Database {
     private var db: OpaquePointer?
+    /// Second read-only connection used only for the slow fuzzy scan, so it
+    /// never blocks the fast search queries.
+    private var fuzzyDb: OpaquePointer?
     private let queue = DispatchQueue(label: "rayfind.database")
+    private let fuzzyQueue = DispatchQueue(label: "rayfind.database.fuzzy", qos: .utility)
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     init(path: String) {
@@ -36,9 +40,20 @@ final class Database {
             execute("PRAGMA mmap_size=268435456;")
             createSchema()
         }
+
+        fuzzyQueue.sync {
+            var handle: OpaquePointer?
+            let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
+            if sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK {
+                fuzzyDb = handle
+            } else {
+                if let handle { sqlite3_close(handle) }
+            }
+        }
     }
 
     deinit {
+        if let fuzzyDb { sqlite3_close(fuzzyDb) }
         if let db { sqlite3_close(db) }
     }
 
@@ -260,56 +275,111 @@ final class Database {
 
     // MARK: - Search
 
-    /// Returns rows whose name contains all tokens (case-insensitive substring match).
-    /// Exact and prefix matches are selected first, so they can never be cut off by the limit.
-    func searchCandidates(query: String, tokens: [String], limit: Int) -> [IndexedFile] {
+    /// Fast candidate retrieval for the immediate search pass.
+    ///
+    /// 1. Prefix matches are fetched through an index range scan on `name_lower`
+    ///    (indexed, already lowercase) and ordered by name length.
+    /// 2. General substring matches are fetched with `LIMIT` and no global sort,
+    ///    so SQLite can stop early even for very broad queries like "a".
+    ///
+    /// Ranking happens afterwards in Swift (see `SearchEngine`).
+    func searchCandidates(query: String, tokens: [String], prefixLimit: Int, generalLimit: Int) -> [IndexedFile] {
         guard !tokens.isEmpty else { return [] }
         return queue.sync {
-            var binds: [Any] = []
-            let whereClause = tokens.map { token -> String in
-                binds.append("%" + Database.escapeLike(token) + "%")
-                return "name_lower LIKE ? ESCAPE '\\'"
-            }.joined(separator: " AND ")
-            binds.append(query)
-            binds.append(Database.escapeLike(query) + "%")
-            binds.append(limit)
+            var results: [IndexedFile] = []
+            var seen = Set<String>()
 
-            let sql = """
-            SELECT name, path, is_dir, ext, size, modified_at FROM files
-            WHERE \(whereClause)
-            ORDER BY (name_lower = ?) DESC, (name_lower LIKE ? ESCAPE '\\') DESC, length(name) ASC
-            LIMIT ?
-            """
+            // 1. Prefix matches (range scan on idx_files_name_lower).
+            do {
+                var binds: [Any] = [query, query + "\u{10FFFF}"]
+                var clause = "name_lower >= ? AND name_lower < ?"
+                for token in tokens {
+                    binds.append("%" + Database.escapeLike(token) + "%")
+                    clause += " AND name_lower LIKE ? ESCAPE '\\'"
+                }
+                binds.append(prefixLimit)
+                let sql = "SELECT name, path, is_dir, ext, size, modified_at FROM files WHERE \(clause) ORDER BY length(name) ASC LIMIT ?"
+                var stmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+                    bind(stmt, binds)
+                    while sqlite3_step(stmt) == SQLITE_ROW {
+                        let file = readFile(stmt)
+                        if seen.insert(file.path).inserted {
+                            results.append(file)
+                        }
+                    }
+                }
+                sqlite3_finalize(stmt)
+            }
+
+            // 2. General substring matches, no sort: stops as soon as `generalLimit` rows are found.
+            do {
+                var binds: [Any] = []
+                let clause = tokens.map { token -> String in
+                    binds.append("%" + Database.escapeLike(token) + "%")
+                    return "name_lower LIKE ? ESCAPE '\\'"
+                }.joined(separator: " AND ")
+                binds.append(generalLimit)
+                let sql = "SELECT name, path, is_dir, ext, size, modified_at FROM files WHERE \(clause) LIMIT ?"
+                var stmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+                    bind(stmt, binds)
+                    while sqlite3_step(stmt) == SQLITE_ROW {
+                        let file = readFile(stmt)
+                        if seen.insert(file.path).inserted {
+                            results.append(file)
+                        }
+                    }
+                }
+                sqlite3_finalize(stmt)
+            }
+
+            return results
+        }
+    }
+
+    /// Streams every row on the dedicated fuzzy connection looking for names
+    /// that contain the query as a subsequence ("rnte" -> "RayNote.md").
+    /// Uses a raw UTF-8 byte prefilter to avoid allocating a String per row.
+    func fuzzyScan(_ compactQuery: String, limit: Int) -> [IndexedFile] {
+        let queryChars = Array(compactQuery)
+        let queryBytes = Array(compactQuery.utf8)
+        guard !queryChars.isEmpty else { return [] }
+
+        return fuzzyQueue.sync {
             var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+            let sql = "SELECT name, path, is_dir, ext, size, modified_at, name_lower FROM files"
+            guard sqlite3_prepare_v2(fuzzyDb, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
             defer { sqlite3_finalize(stmt) }
-            bind(stmt, binds)
+
             var out: [IndexedFile] = []
             while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let bytes = sqlite3_column_text(stmt, 6) else { continue }
+                let length = Int(sqlite3_column_bytes(stmt, 6))
+                guard Database.isSubsequence(bytes: bytes, length: length, query: queryBytes) else { continue }
+                // The byte prefilter is optimistic for non-ASCII queries: verify on characters.
+                let nameLower = String(cString: bytes)
+                guard Database.isSubsequence(of: nameLower, chars: queryChars) else { continue }
                 out.append(readFile(stmt))
+                if out.count >= limit { break }
             }
             return out
         }
     }
 
-    /// Streams every row looking for names that contain the query as a
-    /// subsequence ("rfnd" -> "rayfind.txt"). Only used as a fallback.
-    func fuzzyScan(_ compactQuery: String, limit: Int) -> [IndexedFile] {
-        return queue.sync {
-            var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, "SELECT name, path, is_dir, ext, size, modified_at FROM files", -1, &stmt, nil) == SQLITE_OK else { return [] }
-            defer { sqlite3_finalize(stmt) }
-            var out: [IndexedFile] = []
-            let chars = Array(compactQuery)
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                let name = columnText(stmt, 0).lowercased()
-                if Database.isSubsequence(of: name, chars: chars) {
-                    out.append(readFile(stmt))
-                    if out.count >= limit { break }
-                }
+    private static func isSubsequence(bytes: UnsafePointer<UInt8>, length: Int, query: [UInt8]) -> Bool {
+        guard !query.isEmpty, length >= query.count else { return false }
+        var qi = 0
+        var i = 0
+        let last = query.count - 1
+        while i < length {
+            if bytes[i] == query[qi] {
+                if qi == last { return true }
+                qi += 1
             }
-            return out
+            i += 1
         }
+        return false
     }
 
     static func isSubsequence(of text: String, chars: [Character]) -> Bool {

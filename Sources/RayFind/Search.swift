@@ -23,13 +23,22 @@ struct SearchResult: Identifiable, Hashable {
 ///   < 1200      fuzzy subsequence fallback (always last)
 final class SearchEngine {
     private let db: Database
+    /// Fast pass: substring candidates only.
     private let queue = DispatchQueue(label: "rayfind.search", qos: .userInitiated)
+    /// Slow pass: fuzzy fallback, never blocks typing.
+    private let fuzzyQueue = DispatchQueue(label: "rayfind.search.fuzzy", qos: .utility)
+    private let stateLock = NSLock()
+    private var fastRequestID = 0
+    private var fuzzyRequestID = 0
 
     init(db: Database) {
         self.db = db
     }
 
-    /// `completion` is always called on the main thread.
+    /// Fast search pass. `completion` is always called on the main thread.
+    ///
+    /// Rapid keystrokes keep only the newest request: stale queued searches are
+    /// skipped, so the results never lag behind the text in the field.
     func search(_ rawQuery: String, completion: @escaping ([SearchResult]) -> Void) {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else {
@@ -37,23 +46,53 @@ final class SearchEngine {
             return
         }
 
-        queue.async { [db] in
+        stateLock.lock()
+        fastRequestID += 1
+        let requestID = fastRequestID
+        stateLock.unlock()
+
+        queue.async { [weak self] in
+            guard let self, self.isCurrentFast(requestID) else { return }
             let tokens = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-            var results = db.searchCandidates(query: query, tokens: tokens, limit: 500)
-                .map { SearchEngine.makeResult($0, query: query, tokens: tokens) }
-
-            // Fallback: typo-tolerant subsequence match when substring matching yields little.
-            if results.count < 15 && query.count >= 3 {
-                let compact = String(query.filter { !$0.isWhitespace })
-                let existing = Set(results.map(\.path))
-                let fuzzy = db.fuzzyScan(compact, limit: 80)
-                    .filter { !existing.contains($0.path) }
-                    .compactMap { SearchEngine.makeFuzzyResult($0, compact: compact) }
-                results.append(contentsOf: fuzzy)
-            }
-
+            let candidates = self.db.searchCandidates(query: query, tokens: tokens, prefixLimit: 250, generalLimit: 1200)
+            var results = candidates.map { SearchEngine.makeResult($0, query: query, tokens: tokens) }
             results.sort { $0.score > $1.score }
             let top = Array(results.prefix(60))
+            DispatchQueue.main.async { completion(top) }
+        }
+    }
+
+    private func isCurrentFast(_ id: Int) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return id == fastRequestID
+    }
+
+    /// Typo-tolerant fallback, triggered by the UI only after a short typing
+    /// pause when the fast pass found few results. Never outranks real matches.
+    func fuzzySearch(_ rawQuery: String, completion: @escaping ([SearchResult]) -> Void) {
+        let compact = String(rawQuery.lowercased().filter { !$0.isWhitespace })
+        guard compact.count >= 3 else {
+            DispatchQueue.main.async { completion([]) }
+            return
+        }
+
+        stateLock.lock()
+        fuzzyRequestID += 1
+        let requestID = fuzzyRequestID
+        stateLock.unlock()
+
+        fuzzyQueue.async { [weak self] in
+            guard let self else { return }
+            self.stateLock.lock()
+            let isCurrent = requestID == self.fuzzyRequestID
+            self.stateLock.unlock()
+            guard isCurrent else { return }
+
+            var results = self.db.fuzzyScan(compact, limit: 300)
+                .compactMap { SearchEngine.makeFuzzyResult($0, compact: compact) }
+            results.sort { $0.score > $1.score }
+            let top = Array(results.prefix(20))
             DispatchQueue.main.async { completion(top) }
         }
     }

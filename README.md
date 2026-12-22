@@ -99,7 +99,7 @@ SQLite index  ──►  Search engine (substring + fuzzy ranking, off the main 
 - **FSEvents** reports changed paths with a short debounce; the indexer rescans only the affected files/folders.
 - **exFAT/FAT32** drives do not deliver reliable FSEvents, so they are rescanned from scratch each time they are mounted.
 - Search never touches the filesystem: it queries SQLite by name (case-insensitive, all tokens must match) and ranks candidates in Swift in strict quality tiers: exact match → prefix → word start → substring → multi-token phrase → fuzzy subsequence. A fuzzy pass (density-limited, so loose letter soup is rejected) kicks in only when substring results are scarce and can never outrank a real match.
-- The search runs off the main thread; stale completions are discarded via a generation counter, so fast typing never shows results for an older query.
+- The search is split in two passes. The fast pass runs on every keystroke: prefix matches come from an index range scan on `name_lower`, while substring matches are fetched with `LIMIT` and no global sort, so even a broad query like `k` returns in a few milliseconds instead of sorting every match. Rapid keystrokes coalesce — stale queued searches are skipped so results never lag behind the text. The slow fuzzy scan runs only after a short typing pause, on a separate read-only SQLite connection and queue, and its results are appended at the bottom while preserving the current selection. A generation counter discards any completion for an older query.
 
 ## Project layout
 

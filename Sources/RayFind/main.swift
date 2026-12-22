@@ -5,8 +5,7 @@ extension Notification.Name {
     static let rayFindShowPanel = Notification.Name("com.rayfind.showPanel")
 }
 
-// Single-instance guard: RayFind lives in the menu bar, so two copies would
-// mean two menu bar icons. If another instance is already running, ask it to
+// Single-instance guard: if another instance is already running, ask it to
 // show the panel and exit immediately (no second icon is created).
 let bundleID = Bundle.main.bundleIdentifier ?? "com.rayfind.app"
 let allowMultiple = ProcessInfo.processInfo.environment["RAYFIND_ALLOW_MULTIPLE"] == "1"
@@ -27,5 +26,7 @@ if !otherInstances.isEmpty && !allowMultiple {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+// Regular app: RayFind stays among open apps (Dock, ⌘Tab, Mission Control / App Exposé)
+// so the panel can be brought back with the usual macOS gestures.
+app.setActivationPolicy(.regular)
 app.run()

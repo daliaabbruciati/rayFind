@@ -14,9 +14,10 @@ RayFind is a minimal, Spotlight-style launcher for macOS that finds files by nam
 - **External volumes included**: USB sticks, SD cards and external disks are indexed automatically on mount
 - **Fast parallel scanning**: several workers walk directories with POSIX `opendir`/`lstat` and flush batches to SQLite; lookup indexes are rebuilt once after the first scan
 - **Live updates**: FSEvents keeps the index in sync on APFS/HFS+ volumes
-- **Spotlight-style floating panel**: keyboard-first, centered on the screen under the mouse. Clicking other apps does not dismiss it or reset the search; `esc` hides it and the panel comes back with the previous query on the next `⌥⌘Space`
+- **Hides when you leave, easy to come back**: clicking another app hides the panel, but RayFind stays among your open apps (Dock, `⌘Tab`, Mission Control / App Exposé). Return via those gestures or `⌥⌘Space` and the previous query and results are still there
+- **Movable like a real window**: drag the grabber at the top (or any empty area) with the mouse; the position is remembered
 - **Native and tiny**: Swift + SwiftUI/AppKit, no third-party dependencies (SQLite is built into macOS)
-- **Menu bar app**: no Dock icon, no clutter
+- **Menu bar icon included**: quick access to open, reindex, settings and quit
 
 ## Requirements
 
@@ -65,7 +66,7 @@ RayFind starts indexing your home folder and all mounted external volumes. Index
 | `⌘Y` | Quick Look preview |
 | `esc` | Hide the panel (the query is kept for next time) |
 
-The panel is a floating window: clicking another application leaves it visible and keeps the current query and results. Click back on the panel (or press `⌥⌘Space`) to continue searching where you left off; the text is selected so typing starts a new search.
+The panel behaves like a normal app window that gets out of the way: as soon as you switch to another app it hides, while RayFind stays open in the Dock, `⌘Tab` and Mission Control/App Exposé. Pick it again with those gestures, the Dock icon, or `⌥⌘Space` and you land on the same query and results (text selected so typing starts a new search). To move the window, drag the small grabber at the top centre or any empty area with the mouse; RayFind remembers the position.
 
 Click the magnifying-glass icon in the menu bar to open the panel, reindex everything, open settings, or quit.
 
@@ -105,7 +106,9 @@ SQLite index  ──►  Search engine (substring + fuzzy ranking, off the main 
 ```
 Package.swift
 Resources/Info.plist
+Resources/AppIcon.icns
 scripts/build.sh
+scripts/make_icon.swift    # regenerates the app icon
 Sources/RayFind/
 ├── main.swift            # NSApplication entry point
 ├── AppDelegate.swift     # menu bar item, global hotkey, volume observers, wiring
@@ -135,6 +138,10 @@ RAYFIND_ASSUME_FDA=1 RAYFIND_SHOW_PANEL=1 RAYFIND_DATA_DIR=/tmp/rayfind-dev \
 - `RAYFIND_SHOW_PANEL=1` — open the panel at launch
 - `RAYFIND_DATA_DIR=...` — use a custom folder for `index.sqlite3`
 - `RAYFIND_ALLOW_MULTIPLE=1` — bypass the single-instance guard
+
+## Window behaviour
+
+RayFind runs as a regular app with a single search window (`hidesOnDeactivate = true`) plus a menu bar icon. This combination gives the best of both worlds: the window disappears when another app takes focus, yet RayFind remains a first-class app in the Dock, `⌘Tab`, Mission Control and App Exposé, so macOS gestures can bring the search back. The window is restorable and draggable; its position is kept across openings.
 
 ## Single instance
 

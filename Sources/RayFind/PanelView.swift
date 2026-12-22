@@ -46,6 +46,11 @@ struct PanelRootView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
         )
+        .overlay(alignment: .top) {
+            WindowDragArea()
+                .frame(height: 18)
+                .frame(maxWidth: .infinity)
+        }
         .preferredColorScheme(.dark)
     }
 
@@ -245,6 +250,40 @@ struct PanelRootView: View {
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
+
+// MARK: - Window drag handle
+
+/// Invisible strip across the top edge of the panel: dragging it moves the
+/// window like a regular macOS title bar. Also draws a subtle grabber pill.
+final class DragHandleView: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.performDrag(with: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let width: CGFloat = 38
+        let height: CGFloat = 4
+        let rect = NSRect(
+            x: (bounds.width - width) / 2,
+            y: bounds.height - height - 6,
+            width: width,
+            height: height
+        )
+        NSColor.white.withAlphaComponent(0.25).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
+    }
+}
+
+struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> DragHandleView {
+        DragHandleView()
+    }
+
+    func updateNSView(_ nsView: DragHandleView, context: Context) {}
 }
 
 // MARK: - Result row

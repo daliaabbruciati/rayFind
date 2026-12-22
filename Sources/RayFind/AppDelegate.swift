@@ -66,6 +66,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    /// Dock icon click (or reopening the app) brings the panel back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        panelController.show()
+        return false
+    }
+
+    /// Coming back to RayFind via ⌘Tab, Dock, Mission Control or App Exposé
+    /// restores the panel with the previous search.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard let panelController else { return }
+        if panelController.hasBeenShown && !panelController.panel.isVisible {
+            panelController.show()
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         watcher.stop()
     }

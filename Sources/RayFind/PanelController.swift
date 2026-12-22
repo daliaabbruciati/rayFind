@@ -2,18 +2,25 @@ import AppKit
 import SwiftUI
 import Quartz
 
-final class SearchPanel: NSPanel {
+/// Normal window used as the search panel: it behaves like any app window
+/// (Mission Control, App Exposé, ⌘Tab, Dock) but hides itself as soon as the
+/// user switches to another app.
+final class SearchWindow: NSWindow {
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
+    override var canBecomeMain: Bool { true }
 }
 
-/// Owns the Spotlight-style floating panel and QuickLook preview.
+/// Owns the search window and QuickLook preview.
 final class PanelController: NSObject, NSWindowDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
-    let panel: SearchPanel
+    let panel: SearchWindow
     let state: AppState
 
     /// Set by AppDelegate: rechecks Full Disk Access and starts indexing when granted.
     var onRecheckPermissions: (() -> Void)?
+
+    /// True once the panel has been shown at least once, so reactivating the
+    /// app (Dock, ⌘Tab, Mission Control) brings the search back.
+    private(set) var hasBeenShown = false
 
     private var keyMonitor: Any?
     private var quickLookURL: URL?
@@ -21,19 +28,26 @@ final class PanelController: NSObject, NSWindowDelegate, QLPreviewPanelDataSourc
     init(state: AppState) {
         self.state = state
         let rect = NSRect(x: 0, y: 0, width: 760, height: 460)
-        panel = SearchPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = SearchWindow(contentRect: rect, styleMask: [.titled, .fullSizeContentView, .closable], backing: .buffered, defer: false)
         super.init()
 
-        panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        // Looks borderless, but behaves like a real macOS window.
+        panel.title = "RayFind"
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.hidesOnDeactivate = true
+        panel.collectionBehavior = [.managed, .participatesInCycle, .fullScreenAuxiliary]
+        panel.level = .normal
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.isMovableByWindowBackground = true
         panel.isReleasedWhenClosed = false
+        panel.isRestorable = false
         panel.delegate = self
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            panel.standardWindowButton(button)?.isHidden = true
+        }
 
         let root = PanelRootView(
             state: state,
@@ -50,19 +64,22 @@ final class PanelController: NSObject, NSWindowDelegate, QLPreviewPanelDataSourc
         )
 
         let hosting = NSHostingView(rootView: root)
-        hosting.frame = NSRect(origin: .zero, size: rect.size)
+        hosting.safeAreaRegions = []
         panel.contentView = hosting
+        panel.setFrame(NSRect(origin: .zero, size: rect.size), display: false)
+        hosting.frame = NSRect(origin: .zero, size: rect.size)
     }
 
     // MARK: - Show / hide
 
-    /// Shows the panel without discarding the previous search. The query and
+    /// Shows the window without discarding the previous search. The query and
     /// results stay visible, the text is selected so typing starts a new search
     /// only when the user actually types.
     func show() {
+        hasBeenShown = true
         state.prepareForShow()
         positionPanel()
-        installMonitorsIfNeeded()
+        installKeyMonitorIfNeeded()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { [weak self] in
@@ -70,8 +87,8 @@ final class PanelController: NSObject, NSWindowDelegate, QLPreviewPanelDataSourc
         }
     }
 
-    /// Hides the panel (Esc, hot key, after opening a file). The current search
-    /// is preserved and restored the next time the panel is shown.
+    /// Hides the window (Esc, hot key, after opening a file, or when another
+    /// app becomes active). The search is preserved and restored next time.
     func hide() {
         if let preview = QLPreviewPanel.shared(), preview.isVisible {
             preview.orderOut(nil)
@@ -79,13 +96,25 @@ final class PanelController: NSObject, NSWindowDelegate, QLPreviewPanelDataSourc
         panel.orderOut(nil)
     }
 
-    /// Clicking the panel while another app is active must give the keyboard
-    /// back to the search field without losing the current query.
+    // MARK: - NSWindowDelegate
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        hide()
+        return false
+    }
+
+    /// Clicking the panel while another app was active gives the keyboard back
+    /// to the search field without losing the current query.
     func windowDidBecomeKey(_ notification: Notification) {
         state.focusSearchField(selectAll: false)
     }
 
     private func positionPanel() {
+        // Keep the window where the user dragged it on subsequent openings.
+        if panel.frame.origin != .zero {
+            let screen = NSScreen.screens.first(where: { NSIntersectsRect($0.visibleFrame, panel.frame) })
+            if screen != nil { return }
+        }
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
@@ -123,35 +152,32 @@ final class PanelController: NSObject, NSWindowDelegate, QLPreviewPanelDataSourc
         preview.makeKeyAndOrderFront(nil)
     }
 
-    // MARK: - Global / local event monitors
+    // MARK: - Key monitor
 
-    private func installMonitorsIfNeeded() {
-        if keyMonitor == nil {
-            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, self.panel.isVisible else { return event }
-                let flags = event.modifierFlags
+    private func installKeyMonitorIfNeeded() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.panel.isVisible else { return event }
+            let flags = event.modifierFlags
 
-                if flags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "y" {
-                    self.toggleQuickLook()
-                    return nil
-                }
-                if flags.contains(.command), event.keyCode == 36 || event.keyCode == 76 {
-                    self.revealSelected()
-                    return nil
-                }
-                if event.keyCode == 53 { // Escape
-                    if let preview = QLPreviewPanel.shared(), preview.isVisible {
-                        preview.orderOut(nil)
-                    } else {
-                        self.hide()
-                    }
-                    return nil
-                }
-                return event
+            if flags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "y" {
+                self.toggleQuickLook()
+                return nil
             }
+            if flags.contains(.command), event.keyCode == 36 || event.keyCode == 76 {
+                self.revealSelected()
+                return nil
+            }
+            if event.keyCode == 53 { // Escape
+                if let preview = QLPreviewPanel.shared(), preview.isVisible {
+                    preview.orderOut(nil)
+                } else {
+                    self.hide()
+                }
+                return nil
+            }
+            return event
         }
-        // No global click monitor: clicking another app does NOT hide the panel
-        // and does NOT reset the search. Esc or the hot key hides it.
     }
 
     // MARK: - QLPreviewPanelDataSource / Delegate

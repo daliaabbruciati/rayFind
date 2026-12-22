@@ -13,7 +13,8 @@ struct VolumeTarget {
     let isRemovable: Bool
 }
 
-/// Scans the home folder and external volumes into the SQLite index.
+/// Scans the configured index roots (Downloads, Documents, Desktop, Applications
+/// and opt-in external volumes) into the SQLite index.
 ///
 /// All operations run serially on a private utility queue. A single scan uses
 /// several worker threads that walk directories with POSIX `opendir`/`lstat`
@@ -40,9 +41,44 @@ final class Indexer {
 
     // MARK: - Volume discovery
 
-    func homeTarget() -> VolumeTarget {
-        let volumeName = (try? URL(fileURLWithPath: homePath).resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? "Macintosh HD"
-        return VolumeTarget(path: homePath, name: volumeName, isRemovable: false)
+    /// Folders RayFind indexes: the user's Downloads, Documents and Desktop plus
+    /// the Applications folders, so installed and built-in apps can be found.
+    /// Application bundles are indexed as single entries (never entered).
+    func userTargets() -> [VolumeTarget] {
+        let home = homePath
+        var specs: [(path: String, name: String)] = [
+            ("\(home)/Downloads", "Download"),
+            ("\(home)/Documents", "Documenti"),
+            ("\(home)/Desktop", "Desktop"),
+            ("/Applications", "Applicazioni"),
+            ("/System/Applications", "Applicazioni di sistema")
+        ]
+        let userApps = "\(home)/Applications"
+        if FileManager.default.fileExists(atPath: userApps) {
+            specs.append((userApps, "Applicazioni utente"))
+        }
+
+        var out: [VolumeTarget] = []
+        for spec in specs {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: spec.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue else { continue }
+            let normalized = Indexer.normalize(spec.path)
+            guard !out.contains(where: { $0.path == normalized }) else { continue }
+            out.append(VolumeTarget(path: normalized, name: spec.name, isRemovable: false))
+        }
+        return out
+    }
+
+    /// All roots for the current settings: the four standard locations, plus
+    /// external volumes only if the user opted in.
+    func indexTargets() -> [VolumeTarget] {
+        var targets = userTargets()
+        if settings.indexExternalVolumes {
+            let existing = Set(targets.map(\.path))
+            targets += externalTargets().filter { !existing.contains($0.path) }
+        }
+        return targets
     }
 
     func externalTargets() -> [VolumeTarget] {
@@ -76,25 +112,21 @@ final class Indexer {
     }
 
     func watchRoots() -> [String] {
-        var roots = [homePath]
-        if settings.indexExternalVolumes {
-            roots += externalTargets().map(\.path)
-        }
-        return roots
+        indexTargets().map(\.path)
     }
 
     // MARK: - Public operations
 
-    /// Called at launch. Reuses the persisted index when the home volume is
-    /// already populated, so starting RayFind never wipes the data the user is
-    /// about to search. Only missing volumes are scanned; a full rebuild happens
-    /// on first run or when explicitly requested.
+    /// Called at launch. Reuses the persisted index for all current roots so
+    /// starting RayFind never wipes the data the user is about to search. Only
+    /// missing roots are scanned; a full rebuild happens on first run, after a
+    /// scope change, or when explicitly requested.
     func startup() {
         queue.async { [weak self] in
             guard let self else { return }
 
-            // After an update that changed the built-in exclusion rules, rebuild
-            // once off to the side so old internal-app entries disappear without
+            // After an update that changed indexing scope or exclusion rules,
+            // rebuild once off to the side so old entries disappear without
             // interrupting searching.
             if self.settings.needsPolicyReindex {
                 self.performFullReindex()
@@ -102,31 +134,14 @@ final class Indexer {
                 return
             }
 
-            let home = self.homeTarget()
-            var targets = [home]
-            if self.settings.indexExternalVolumes {
-                targets += self.externalTargets()
-            }
-
+            let targets = self.indexTargets()
             let existingVolumes = Set(self.db.allVolumePaths())
             let active = Set(targets.map(\.path))
             for existing in existingVolumes where !active.contains(existing) {
                 self.db.removeVolume(path: existing)
             }
 
-            let homeId = self.db.volumeId(forPath: home.path)
-            let homeReady = existingVolumes.contains(home.path)
-                && (homeId.map { self.db.fileCount(volumeId: $0) > 0 } ?? false)
-            if !homeReady {
-                self.performFullReindex()
-                return
-            }
-
-            for target in targets.dropFirst() {
-                let id = self.db.volumeId(forPath: target.path)
-                let ready = existingVolumes.contains(target.path)
-                    && (id.map { self.db.fileCount(volumeId: $0) > 0 } ?? false)
-                if ready { continue }
+            for target in targets where !existingVolumes.contains(target.path) {
                 let volumeId = self.db.upsertVolume(path: target.path, name: target.name, isRemovable: target.isRemovable)
                 self.scan(root: target.path, volumeId: volumeId, volumeName: target.name, reset: true, insertRoot: false, store: self.db)
             }
@@ -137,8 +152,8 @@ final class Indexer {
         }
     }
 
-    /// Full reindex of the home folder and all eligible external volumes, built
-    /// off to the side and swapped in atomically.
+    /// Full reindex of all current roots, built off to the side and swapped in
+    /// atomically so search stays usable while it runs.
     func indexEverything() {
         queue.async { [weak self] in
             self?.performFullReindex()
@@ -146,10 +161,7 @@ final class Indexer {
     }
 
     private func performFullReindex() {
-        var targets = [homeTarget()]
-        if settings.indexExternalVolumes {
-            targets += externalTargets()
-        }
+        let targets = indexTargets()
 
         var build: Database? = db.makeBuildDatabase()
         if let staging = build {
@@ -209,12 +221,17 @@ final class Indexer {
 
             var changed = false
             let fm = FileManager.default
+            let volumeRoots = Set(self.db.allVolumePaths())
             for path in roots {
                 guard let volumeId = self.db.volumeId(forPath: path) else { continue }
+                // An app bundle itself is indexed as one entry, never entered.
+                let name = (path as NSString).lastPathComponent
+                let isBundle = Indexer.isPackageBundle(name: name)
                 var isDirectory: ObjCBool = false
                 if fm.fileExists(atPath: path, isDirectory: &isDirectory) {
-                    if isDirectory.boolValue {
-                        self.scan(root: path, volumeId: volumeId, volumeName: "", reset: true, insertRoot: path != self.homePath, store: self.db)
+                    if isDirectory.boolValue && !isBundle {
+                        let insertRoot = !volumeRoots.contains(path)
+                        self.scan(root: path, volumeId: volumeId, volumeName: "", reset: true, insertRoot: insertRoot, store: self.db)
                     } else {
                         self.db.deletePrefix(path: path)
                         if let file = self.fileInfo(path: path) {
@@ -271,12 +288,13 @@ final class Indexer {
         packageExtensions.contains(fileExtension(of: name))
     }
 
-    /// Hidden entries and anything inside an app bundle are app/system internals,
-    /// not user files, so incremental FSEvents updates skip them too.
+    /// Hidden (dot) entries and paths *inside* an app bundle are app/system
+    /// internals, not user files, so incremental FSEvents updates skip them too.
+    /// The bundle folder itself stays allowed: apps are indexed as single entries.
     static func isIgnoredPath(_ path: String) -> Bool {
         let components = path.split(separator: "/").map(String.init)
         if components.contains(where: { $0.hasPrefix(".") }) { return true }
-        return components.contains(where: { isPackageBundle(name: $0) })
+        return components.dropLast().contains(where: { isPackageBundle(name: $0) })
     }
 
     // MARK: - Concurrent scanning

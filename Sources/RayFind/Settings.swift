@@ -7,9 +7,9 @@ final class Settings: ObservableObject {
 
     static let defaultExclusions = ".git, node_modules, .Trash, Caches, DerivedData, .Spotlight-V100, .fseventsd, .TemporaryItems, .DocumentRevisions-V100"
 
-    /// Bump when the built-in exclusion rules change so existing indexes are
-    /// rebuilt once and no longer contain internal app data.
-    static let exclusionPolicyVersion = 2
+    /// Bump when the built-in indexing scope or exclusion rules change so
+    /// existing indexes are rebuilt once in the background.
+    static let exclusionPolicyVersion = 3
     private static let policyVersionKey = "exclusionPolicyVersion"
 
     private let defaults: UserDefaults
@@ -29,8 +29,13 @@ final class Settings: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        // Policy 3 narrows indexing to Downloads, Documents, Desktop and
+        // Applications; external volumes become opt-in instead of on by default.
+        if defaults.integer(forKey: Self.policyVersionKey) < Self.exclusionPolicyVersion {
+            defaults.set(false, forKey: Keys.indexExternalVolumes)
+        }
         if defaults.object(forKey: Keys.indexExternalVolumes) == nil {
-            defaults.set(true, forKey: Keys.indexExternalVolumes)
+            defaults.set(false, forKey: Keys.indexExternalVolumes)
         }
         if defaults.object(forKey: Keys.exclusionText) == nil {
             defaults.set(Settings.defaultExclusions, forKey: Keys.exclusionText)

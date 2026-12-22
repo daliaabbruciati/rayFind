@@ -10,7 +10,12 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             section("Indicizzazione") {
-                Toggle("Indicizza i volumi esterni (pennette, dischi USB)", isOn: $settings.indexExternalVolumes)
+                Text("RayFind indicizza solo Download, Documenti, Desktop e le cartelle Applicazioni (/Applications, /System/Applications e ~/Applications). Le applicazioni sono voci singole: il loro contenuto interno non viene mai letto.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Toggle("Aggiungi anche i volumi esterni (pennette, dischi USB)", isOn: $settings.indexExternalVolumes)
                     .toggleStyle(.checkbox)
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -18,9 +23,10 @@ struct SettingsView: View {
                         .font(.system(size: 12, weight: .medium))
                     TextField("", text: $settings.exclusionText)
                         .textFieldStyle(.roundedBorder)
-                    Text("Separati da virgola. Le modifiche hanno effetto dopo «Reindicizza tutto».\nSono sempre esclusi i dati interni delle app e di sistema (tutta ~/Library tranne iCloud Drive e le cartelle cloud sincronizzate), i bundle .app e i file/cartelle nascosti.")
+                    Text("Separati da virgola. Le modifiche hanno effetto dopo «Reindicizza tutto».\nSono sempre esclusi i file e le cartelle nascosti, i dati interni delle app (tutta ~/Library tranne iCloud Drive e le cartelle cloud sincronizzate) e il contenuto dei bundle .app.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -51,7 +57,7 @@ struct SettingsView: View {
             Spacer(minLength: 0)
         }
         .padding(22)
-        .frame(width: 500, height: 360)
+        .frame(width: 500, height: 420)
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

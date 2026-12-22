@@ -2,7 +2,7 @@
 
 **Every file, at light speed.**
 
-RayFind is a minimal, Spotlight-style launcher for macOS that finds files by name across your Mac **and external drives** (USB sticks, SD cards, external SSDs). It keeps its own SQLite index, so it does not depend on Spotlight — which often fails or is slow on external volumes, especially exFAT/FAT32 drives.
+RayFind is a minimal, Spotlight-style launcher for macOS that finds files and apps by name in **Downloads, Documents, Desktop and Applications** (and, optionally, external drives). It keeps its own SQLite index, so it does not depend on Spotlight — which often fails or is slow on external volumes, especially exFAT/FAT32 drives.
 
 ```
 ⌥⌘Space  →  type  →  ⏎
@@ -11,8 +11,9 @@ RayFind is a minimal, Spotlight-style launcher for macOS that finds files by nam
 ## Features
 
 - **Instant search** over file and folder names, with tiered ranking: exact name → prefix → word start → substring → fuzzy fallback always last (e.g. `rnte` → `RayNote.md`). Closest matches can never be pushed down by loose fuzzy matches
-- **Only your files, never app internals**: everything in `~/Library` except iCloud Drive and cloud-sync folders is skipped, along with hidden items and the contents of `.app`/bundle packages. WhatsApp media, Chrome databases, caches and pnpm/npm stores never appear in results
-- **External volumes included**: USB sticks, SD cards and external disks are indexed automatically on mount
+- **Only your folders, never app internals**: indexes `~/Downloads`, `~/Documents`, `~/Desktop` and the Applications folders (`/Applications`, `/System/Applications`, `~/Applications`). Everything else in `~/Library` is skipped, along with hidden items and the contents of `.app`/bundle packages. WhatsApp media, Chrome databases, caches and pnpm/npm stores never appear in results
+- **Apps are first-class results**: each application bundle in the Applications folders is indexed as one entry, so you can type an app name and press `⏎` — its internal files are never indexed
+- **External volumes optional**: USB sticks, SD cards and external disks can be included with the *Aggiungi anche i volumi esterni* toggle (off by default)
 - **Fast parallel scanning**: several workers walk directories with POSIX `opendir`/`lstat` and flush batches to SQLite; full rebuilds happen in a staging file and are swapped in atomically, so search stays usable during indexing
 - **Live updates**: FSEvents keeps the index in sync on APFS/HFS+ volumes; the persisted index is reused on launch
 - **Hides when you leave, easy to come back**: clicking another app hides the panel, but RayFind stays among your open apps (Dock, `⌘Tab`, Mission Control / App Exposé). Return via those gestures or `⌥⌘Space` and the previous query and results are still there
@@ -44,14 +45,14 @@ The app is built locally and ad-hoc signed — no Apple Developer account requir
 
 ## First run: Full Disk Access
 
-macOS protects folders like `~/Library`, Mail and Safari behind **Full Disk Access**. Without it RayFind cannot see most of your files. On first launch the panel will guide you:
+macOS protects folders like Desktop, Documents, Downloads and Library behind **Full Disk Access**. Without it RayFind cannot read all the files in your indexed folders without extra prompts. On first launch the panel will guide you:
 
 1. Click **Apri Impostazioni di Sistema**
 2. Go to **Privacy & Security › Full Disk Access**
 3. Enable **RayFind**
 4. Click **Ricontrolla** in the panel
 
-RayFind starts indexing your home folder and all mounted external volumes. You can type while the first scan is running: the panel shows the indexing progress and automatically refreshes the results as soon as the scan finishes. On later launches the existing index is reused immediately — opening RayFind never wipes it — and only missing volumes are scanned. A full rebuild is built in the background and swapped in, so the previous index remains searchable until the new one is ready.
+RayFind starts indexing your Downloads, Documents, Desktop and Applications folders. You can type while the first scan is running: the panel shows the indexing progress and automatically refreshes the results as soon as the scan finishes. On later launches the existing index is reused immediately — opening RayFind never wipes it — and only missing roots are scanned. A full rebuild is built in the background and swapped in, so the previous index remains searchable until the new one is ready.
 
 > Tip: install to `/Applications` before granting the permission. If you rebuild the app in a different location, macOS may ask for access again.
 
@@ -73,33 +74,34 @@ Click the magnifying-glass icon in the menu bar to open the panel, reindex every
 
 ## Settings
 
-- **Index external volumes** — on by default; turn off to index only your home folder
+- **Indexed folders** — always `~/Downloads`, `~/Documents`, `~/Desktop`, `/Applications`, `/System/Applications` and `~/Applications` (when present)
+- **Add external volumes** — off by default; turn on to also index USB sticks, SD cards and external disks on mount
 - **Excluded folder names** — comma-separated names skipped anywhere in the tree (default: `.git, node_modules, .Trash, Caches, DerivedData, .Spotlight-V100, .fseventsd, .TemporaryItems, .DocumentRevisions-V100`)
-- **Always excluded** — internal app/system data cannot be searched: all of `~/Library` except iCloud Drive (`Mobile Documents`) and cloud-sync folders (`CloudStorage`), hidden files/folders (names starting with `.`), and the contents of `.app`/bundle packages (the bundle itself stays visible as a folder). This keeps WhatsApp, Chrome, Mail, caches and package-manager stores out of the results
-- **Reindex everything** — needed after changing exclusions; after an app update that changes the built-in exclusion rules, RayFind rebuilds the index automatically once in the background
+- **Always excluded** — internal app/system data can never be searched: hidden files/folders (names starting with `.`) and the contents of `.app`/bundle packages (the bundle itself stays visible as one entry, so apps are searchable). Inside `~/Library` only iCloud Drive (`Mobile Documents`) and cloud-sync folders (`CloudStorage`) would be traversed, but those folders are outside the default scope anyway
+- **Reindex everything** — needed after changing exclusions; after an app update that changes the built-in scope or exclusion rules, RayFind rebuilds the index automatically once in the background
 - **Index location** — `~/Library/Application Support/RayFind/index.sqlite3`
 
 ## How it works
 
 ```
-Home folder + external volumes (/Volumes/*)
+Downloads, Documents, Desktop, Applications (+ optional external volumes)
         │
         ▼
 Indexer (recursive scan, batched inserts)
         │
         ▼
-SQLite index  ──►  Search engine (substring + fuzzy ranking, off the main thread)
+SQLite index  ──►  Search engine (prefix/substring + fuzzy ranking, off the main thread)
         ▲                 │
  FSEvents watcher         ▼
- (live changes;       Floating NSPanel
+ (live changes;      Floating NSPanel
   rescan on mount     (SwiftUI)
   for exFAT)
 ```
 
-- The **home folder** is indexed from `~`; **external local volumes** are detected via `mountedVolumeURLs` and indexed on mount. System and network volumes are skipped.
-- **Exclusions**: hidden entries (anything starting with `.`) are ignored; app packages (`.app`, `.framework`, `.bundle`, `.plugin`, `.xpc`, …) are indexed only as a single folder and never entered; inside `~/Library` only `Mobile Documents` (iCloud Drive) and `CloudStorage` (Dropbox/Google Drive/OneDrive sync folders) are traversed. Everything else in Library — `Group Containers` (WhatsApp), `Containers`, `Application Support` (Chrome, Slack), caches, Mail, Messages, Safari, package-manager stores — is skipped both during scans and for FSEvents updates. Exclusions are also enforced again after every policy change via `Settings.exclusionPolicyVersion`.
+- **Indexed roots**: `~/Downloads`, `~/Documents`, `~/Desktop` (three separate store entries), and `/Applications`, `/System/Applications`, `~/Applications` when present. External local volumes are detected via `mountedVolumeURLs` and only indexed on mount when the opt-in setting is enabled. System/network volumes are skipped. Containers, app data and the rest of the home folder are never walked.
+- **Exclusions and app bundles**: hidden entries (anything starting with `.`) are ignored everywhere; app packages (`.app`, `.framework`, `.bundle`, `.plugin`, `.xpc`, …) are indexed only as a single entry and never entered — a new app in `/Applications` is added to the index, but changing files inside it is ignored. Inside `~/Library` only `Mobile Documents` (iCloud Drive) and `CloudStorage` (Dropbox/Google Drive/OneDrive sync folders) would be traversed; none of Library is under the default roots. Changing the built-in scope bumps `Settings.exclusionPolicyVersion`, which triggers one background rebuild and clears old rows.
 - Each scan runs on several worker threads using POSIX `opendir`/`lstat` instead of `FileManager.enumerator`, and batches rows into SQLite (2.500 per transaction). A full rebuild writes into a staging SQLite file (`index.sqlite3.building`) with lookup indexes dropped during insertion (`beginBulk()`/`endBulk()`) and atomically replaces the live index at the end; searches keep using the complete previous index in the meantime. Incremental FSEvents updates and mounted-volume scans write to the live index directly, without dropping its indexes.
-- **Launching** reuses the persisted index when the home volume is already populated; a full rebuild happens on first run or when choosing *Reindex everything*. Whenever indexing finishes or updates the index, the visible search is automatically refreshed, so results never stay stuck on an older query.
+- **Launching** reuses the persisted index when all current roots are already present; a full rebuild happens on first run, after a scope/exclusion change, or when choosing *Reindex everything*. Missing roots (or a newly enabled external volume) are scanned on their own. Whenever indexing finishes or updates the index, the visible search is automatically refreshed, so results never stay stuck on an older query.
 - **FSEvents** reports changed paths with a short debounce; the indexer rescans only the affected files/folders.
 - **exFAT/FAT32** drives do not deliver reliable FSEvents, so they are rescanned from scratch each time they are mounted.
 - Search never touches the filesystem: it queries SQLite by name (case-insensitive, all tokens must match) and ranks candidates in Swift in strict quality tiers: exact match → prefix → word start → substring → multi-token phrase → fuzzy subsequence. A fuzzy pass (density-limited, so loose letter soup is rejected) kicks in only when substring results are scarce and can never outrank a real match.
@@ -154,6 +156,7 @@ RayFind lives in the menu bar, so only one copy may run at a time. Launching the
 ## Limitations
 
 - File **names only**: file contents are not indexed.
+- Default scope is limited to Downloads, Documents, Desktop and the Applications folders; other folders (including iCloud Drive, CloudStorage, projects elsewhere in the home folder) are not indexed unless they live inside those folders.
 - Network volumes are not indexed.
 - Excluded folder names are case-sensitive, like the macOS filesystem.
 - Rebuilding to a different path may require granting Full Disk Access again.

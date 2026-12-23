@@ -162,12 +162,11 @@ SQLite index  ──►  Search engine (prefix/substring + fuzzy ranking, off th
 Handy when working on the UI without granting permissions or touching your real index:
 
 ```bash
-RAYFIND_ASSUME_FDA=1 RAYFIND_SHOW_PANEL=1 RAYFIND_DATA_DIR=/tmp/rayfind-dev \
+RAYFIND_ASSUME_FDA=1 RAYFIND_DATA_DIR=/tmp/rayfind-dev \
   build/RayFind.app/Contents/MacOS/RayFind
 ```
 
 - `RAYFIND_ASSUME_FDA=1` — skip the Full Disk Access check
-- `RAYFIND_SHOW_PANEL=1` — open the panel at launch
 - `RAYFIND_DATA_DIR=...` — use a custom folder for `index.sqlite3`
 - `RAYFIND_ALLOW_MULTIPLE=1` — bypass the single-instance guard
 

@@ -44,7 +44,7 @@ To test the full app with a fresh index (without touching your real data or
 needing Full Disk Access in a terminal), use the development hooks:
 
 ```bash
-RAYFIND_ASSUME_FDA=1 RAYFIND_SHOW_PANEL=1 RAYFIND_DATA_DIR=/tmp/rayfind-dev \
+RAYFIND_ASSUME_FDA=1 RAYFIND_DATA_DIR=/tmp/rayfind-dev \
   build/RayFind.app/Contents/MacOS/RayFind
 ```
 

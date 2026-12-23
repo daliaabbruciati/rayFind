@@ -55,10 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.refreshCount()
         checkPermissionsAndStart()
 
-        if env["RAYFIND_SHOW_PANEL"] == "1" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                self?.panelController.show()
-            }
+        // Always open the panel at launch so the app is immediately visible.
+        DispatchQueue.main.async { [weak self] in
+            self?.panelController.show()
         }
     }
 

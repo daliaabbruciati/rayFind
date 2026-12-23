@@ -1,6 +1,8 @@
 # RayFind
 
-**Every file, at light speed.**
+### Every file, at light speed.
+
+<img width="2688" height="1512" alt="Gemini_Generated_Image_6ee407cdf16f899d" src="https://github.com/user-attachments/assets/580e18e1-865f-4615-96a6-85dbafb3e587" />
 
 [![CI](https://github.com/daliaabbruciati/rayFind/actions/workflows/ci.yml/badge.svg)](https://github.com/daliaabbruciati/rayFind/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)

@@ -157,37 +157,6 @@ SQLite index  ──►  Search engine (prefix/substring + fuzzy ranking, off th
 - Search never touches the filesystem: it queries SQLite by name (case-insensitive, all tokens must match) and ranks candidates in Swift in strict quality tiers: exact match → prefix → word start → substring → multi-token phrase → fuzzy subsequence. A fuzzy pass (density-limited, so loose letter soup is rejected) kicks in only when substring results are scarce and can never outrank a real match.
 - The search is split in two passes. The fast pass runs on every keystroke: prefix matches come from an index range scan on `name_lower`, while substring matches are fetched with `LIMIT` and no global sort, so even a broad query like `k` returns in a few milliseconds instead of sorting every match. Rapid keystrokes coalesce — stale queued searches are skipped so results never lag behind the text. The slow fuzzy scan runs only after a short typing pause, on a separate read-only SQLite connection and queue, and its results are appended at the bottom while preserving the current selection. A generation counter discards any completion for an older query.
 
-## Project layout
-
-```
-Package.swift
-LICENSE                  # Apache License 2.0
-NOTICE
-CHANGELOG.md
-CONTRIBUTING.md
-CODE_OF_CONDUCT.md
-SECURITY.md
-Resources/Info.plist
-Resources/AppIcon.icns
-scripts/build.sh
-scripts/make_icon.swift    # regenerates the app icon
-.github/                   # CI workflow, issue templates, PR template
-Sources/RayFind/
-├── main.swift            # NSApplication entry point
-├── AppDelegate.swift     # menu bar item, global hotkey, volume observers, wiring
-├── AppState.swift        # observable UI state
-├── PanelController.swift # floating panel, event monitors, QuickLook
-├── PanelView.swift       # SwiftUI panel UI and search field
-├── Settings.swift        # preferences & exclusions
-├── SettingsView.swift    # settings window
-├── Permissions.swift     # Full Disk Access check & deep link
-├── Database.swift        # SQLite schema, batch inserts, queries
-├── Indexer.swift         # volume discovery and scanning
-├── FSEventsWatcher.swift # live filesystem events
-├── GlobalHotKey.swift    # Carbon global hotkey (⌥⌘Space)
-└── Search.swift          # search engine & ranking
-```
-
 ## Development hooks
 
 Handy when working on the UI without granting permissions or touching your real index:

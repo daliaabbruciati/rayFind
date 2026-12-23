@@ -1,4 +1,4 @@
-# RayFind
+# RayFind 🔍
 
 ### Every file, at light speed.
 

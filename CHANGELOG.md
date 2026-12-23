@@ -3,6 +3,13 @@
 All notable changes to RayFind are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.1] - 2026-12-23
+
+### Changed
+
+- Translated the app interface, menus and UI documentation references to English
+- The search panel now opens automatically when RayFind launches
+
 ## [0.1.0] - 2026-12-22
 
 First public release. Universal macOS app (Apple Silicon + Intel), macOS 14+.
@@ -21,4 +28,5 @@ First public release. Universal macOS app (Apple Silicon + Intel), macOS 14+.
 - Full Disk Access onboarding, settings window, menu bar item and single-instance guard
 - Native Swift/SwiftUI/AppKit app with no third-party dependencies and custom app icon
 
+[0.1.1]: https://github.com/daliaabbruciati/rayFind/releases/tag/v0.1.1
 [0.1.0]: https://github.com/daliaabbruciati/rayFind/releases/tag/v0.1.0

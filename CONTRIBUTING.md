@@ -16,8 +16,8 @@ its design — please keep that in mind when proposing changes.
   writing a large pull request, so we can agree on scope and UX first.
 - **Send a pull request**: fixes, features, tests, README improvements,
   localization and refactors are welcome.
-- **Improve docs or translations**: the code and README are in English, while
-  the app UI is currently in Italian. Localization help is appreciated.
+- **Improve docs or translations**: the code, README and app UI are in English.
+  Localization help is appreciated.
 
 Please search existing issues and pull requests before opening a new one.
 

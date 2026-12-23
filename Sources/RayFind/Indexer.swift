@@ -47,15 +47,15 @@ final class Indexer {
     func userTargets() -> [VolumeTarget] {
         let home = homePath
         var specs: [(path: String, name: String)] = [
-            ("\(home)/Downloads", "Download"),
-            ("\(home)/Documents", "Documenti"),
+            ("\(home)/Downloads", "Downloads"),
+            ("\(home)/Documents", "Documents"),
             ("\(home)/Desktop", "Desktop"),
-            ("/Applications", "Applicazioni"),
-            ("/System/Applications", "Applicazioni di sistema")
+            ("/Applications", "Applications"),
+            ("/System/Applications", "System Applications")
         ]
         let userApps = "\(home)/Applications"
         if FileManager.default.fileExists(atPath: userApps) {
-            specs.append((userApps, "Applicazioni utente"))
+            specs.append((userApps, "User Applications"))
         }
 
         var out: [VolumeTarget] = []

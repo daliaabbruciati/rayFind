@@ -9,46 +9,46 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            section("Indicizzazione") {
-                Text("RayFind indicizza Download, Documenti, Desktop, le cartelle Applicazioni (/Applications, /System/Applications e ~/Applications) e i volumi esterni collegati. Le applicazioni sono voci singole: il loro contenuto interno non viene mai letto.")
+            section("Indexing") {
+                Text("RayFind indexes Downloads, Documents, Desktop, the Applications folders (/Applications, /System/Applications and ~/Applications) and mounted external volumes. Applications are indexed as single entries: their internal contents are never read.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Toggle("Indicizza i volumi esterni (pennette, dischi USB)", isOn: $settings.indexExternalVolumes)
+                Toggle("Index external volumes (USB sticks, external disks)", isOn: $settings.indexExternalVolumes)
                     .toggleStyle(.checkbox)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Nomi di cartelle esclusi")
+                    Text("Excluded folder names")
                         .font(.system(size: 12, weight: .medium))
                     TextField("", text: $settings.exclusionText)
                         .textFieldStyle(.roundedBorder)
-                    Text("Separati da virgola. Le modifiche hanno effetto dopo «Reindicizza tutto».\nSono sempre esclusi i file e le cartelle nascosti, i dati interni delle app (tutta ~/Library tranne iCloud Drive e le cartelle cloud sincronizzate) e il contenuto dei bundle .app.")
+                    Text("Comma-separated. Changes take effect after “Reindex everything”.\nHidden files and folders, internal app data (all of ~/Library except iCloud Drive and cloud-synced folders) and the contents of .app bundles are always excluded.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            section("Permessi") {
+            section("Permissions") {
                 HStack(spacing: 10) {
                     Image(systemName: state.hasFDA ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(state.hasFDA ? Color.green : Color.orange)
-                    Text(state.hasFDA ? "Accesso completo al disco concesso" : "Accesso completo al disco mancante")
+                    Text(state.hasFDA ? "Full Disk Access granted" : "Full Disk Access missing")
                     Spacer()
-                    Button("Apri Impostazioni…") { onOpenPreferences() }
+                    Button("Open Settings…") { onOpenPreferences() }
                 }
             }
 
-            section("Indice") {
+            section("Index") {
                 HStack {
-                    Text("\(state.indexCount.formatted()) file indicizzati")
+                    Text("\(state.indexCount.formatted()) files indexed")
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Reindicizza tutto") { onReindex() }
+                    Button("Reindex everything") { onReindex() }
                 }
                 if let progress = state.progress {
-                    Text("Scansione in corso: \(progress.volumeName) — \(progress.scanned) file")
+                    Text("Scanning: \(progress.volumeName) — \(progress.scanned) files")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -85,7 +85,7 @@ final class SettingsWindowController: NSWindowController {
         )
         let hosting = NSHostingController(rootView: view)
         let window = NSWindow(contentViewController: hosting)
-        window.title = "RayFind — Impostazioni"
+        window.title = "RayFind — Settings"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         window.center()

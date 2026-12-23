@@ -151,12 +151,12 @@ struct PanelRootView: View {
         VStack(spacing: 12) {
             ProgressView()
                 .controlSize(.small)
-            Text("Indicizzazione di \(state.progress?.volumeName ?? "…")…")
+            Text("Indexing \(state.progress?.volumeName ?? "…")…")
                 .font(.system(size: 15, weight: .medium))
-            Text("\(state.progress?.scanned ?? 0) file trovati finora")
+            Text("\(state.progress?.scanned ?? 0) files found so far")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-            Text("Puoi già digitare: i risultati compaiono appena l'indicizzazione è pronta.")
+            Text("You can start typing: results appear as soon as indexing is ready.")
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
                 .padding(.top, 4)
@@ -169,15 +169,15 @@ struct PanelRootView: View {
             Image(systemName: "sparkle.magnifyingglass")
                 .font(.system(size: 32, weight: .light))
                 .foregroundStyle(.tertiary)
-            Text("Digita per cercare tra tutti i file")
+            Text("Type to search all your files")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.secondary)
             if state.indexCount > 0 {
-                Text("\(state.indexCount.formatted()) file indicizzati")
+                Text("\(state.indexCount.formatted()) files indexed")
                     .font(.system(size: 12))
                     .foregroundStyle(.tertiary)
             } else {
-                Text("Nessun file indicizzato: apri le impostazioni o reindicizza.")
+                Text("No files indexed: open settings or reindex.")
                     .font(.system(size: 12))
                     .foregroundStyle(.tertiary)
             }
@@ -190,7 +190,7 @@ struct PanelRootView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(.tertiary)
-            Text("Nessun file trovato per «\(trimmedQuery)»")
+            Text("No files found for “\(trimmedQuery)”")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.secondary)
         }
@@ -200,20 +200,20 @@ struct PanelRootView: View {
     private var footer: some View {
         HStack(spacing: 14) {
             if let progress = state.progress, !state.results.isEmpty {
-                Text("Indicizzazione… \(progress.scanned) file")
+                Text("Indexing… \(progress.scanned) files")
                     .foregroundStyle(.secondary)
             } else {
-                Text("\(state.indexCount.formatted()) file indicizzati")
+                Text("\(state.indexCount.formatted()) files indexed")
                     .foregroundStyle(.secondary)
             }
 
             Spacer()
 
-            hint("↑↓", "naviga")
-            hint("⏎", "apri")
+            hint("↑↓", "navigate")
+            hint("⏎", "open")
             hint("⌘⏎", "Finder")
-            hint("⌘Y", "anteprima")
-            hint("esc", "chiudi")
+            hint("⌘Y", "preview")
+            hint("esc", "close")
         }
         .font(.system(size: 11))
         .padding(.horizontal, 20)
@@ -239,26 +239,26 @@ struct PanelRootView: View {
                 .font(.system(size: 42, weight: .light))
                 .foregroundStyle(Color.accentColor)
 
-            Text("RayFind richiede l'accesso completo al disco")
+            Text("RayFind requires Full Disk Access")
                 .font(.system(size: 20, weight: .semibold))
 
-            Text("Per cercare tra tutti i file del Mac e dei volumi esterni, consenti a RayFind l'accesso in:\nImpostazioni di Sistema › Privacy e sicurezza › Accesso completo al disco")
+            Text("To search all files on your Mac and external volumes, grant RayFind access in:\nSystem Settings › Privacy & Security › Full Disk Access")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 12) {
-                Button("Apri Impostazioni di Sistema") { onOpenSettings() }
+                Button("Open System Settings") { onOpenSettings() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                Button("Ricontrolla") { onRecheck() }
+                Button("Check Again") { onRecheck() }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
             }
             .padding(.top, 6)
 
-            Text("Dopo aver attivato l'interruttore per RayFind, premi «Ricontrolla».")
+            Text("After enabling the switch for RayFind, click “Check Again”.")
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
         }
@@ -316,7 +316,7 @@ struct ResultRow: View {
     }
 
     private var detail: String {
-        if result.isDirectory { return "Cartella" }
+        if result.isDirectory { return "Folder" }
         let size = ByteCountFormatter.string(fromByteCount: result.size, countStyle: .file)
         return result.ext.isEmpty ? size : "\(result.ext.uppercased()) · \(size)"
     }
@@ -379,7 +379,7 @@ struct SearchFieldRepresentable: NSViewRepresentable {
         field.font = .systemFont(ofSize: 24, weight: .regular)
         field.textColor = .white
         field.placeholderAttributedString = NSAttributedString(
-            string: "Cerca file ovunque…",
+            string: "Search files anywhere…",
             attributes: [
                 .font: NSFont.systemFont(ofSize: 24, weight: .regular),
                 .foregroundColor: NSColor.white.withAlphaComponent(0.35)

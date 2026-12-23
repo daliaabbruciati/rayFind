@@ -47,7 +47,7 @@ Grab the latest prebuilt app from the [Releases page](https://github.com/daliaab
 >   xattr -dr com.apple.quarantine /Applications/RayFind.app
 >   ```
 >   Only do this for the official release downloaded from this repository. Alternatively build from source below — no Gatekeeper warning.
-> - **Full Disk Access**: RayFind needs it to read `Desktop`, `Documents`, `Downloads` and external drives. Enable RayFind in *System Settings → Privacy & Security → Full Disk Access*, then click **Ricontrolla** in the panel. Without it the panel shows the onboarding screen and cannot search.
+> - **Full Disk Access**: RayFind needs it to read `Desktop`, `Documents`, `Downloads` and external drives. Enable RayFind in *System Settings → Privacy & Security → Full Disk Access*, then click **Check Again** in the panel. Without it the panel shows the onboarding screen and cannot search.
 
 ## Build & run
 
@@ -70,10 +70,10 @@ The app is built locally and ad-hoc signed — no Apple Developer account requir
 
 macOS protects folders like Desktop, Documents, Downloads and Library behind **Full Disk Access**. Without it RayFind cannot read all the files in your indexed folders without extra prompts. On first launch the panel will guide you:
 
-1. Click **Apri Impostazioni di Sistema**
+1. Click **Open System Settings**
 2. Go to **Privacy & Security › Full Disk Access**
 3. Enable **RayFind**
-4. Click **Ricontrolla** in the panel
+4. Click **Check Again** in the panel
 
 RayFind starts indexing your Downloads, Documents, Desktop and Applications folders, plus any external volume already mounted (and any drive plugged in later). You can type while the first scan is running: the panel shows the indexing progress and automatically refreshes the results as soon as the scan finishes. On later launches the existing index is reused immediately — opening RayFind never wipes it — and only missing roots are scanned. A full rebuild is built in the background and swapped in, so the previous index remains searchable until the new one is ready.
 
@@ -96,15 +96,15 @@ If you prefer to avoid Gatekeeper entirely, build locally from source with `./sc
 
 ### The RayFind panel only shows the Full Disk Access screen
 
-RayFind cannot see your files until it has Full Disk Access. Open *System Settings → Privacy & Security → Full Disk Access*, enable the toggle next to **RayFind**, then press **Ricontrolla** in the panel. Do not drag `RayFind.app` elsewhere or rebuild it between enabling the toggle and clicking **Ricontrolla**; if you do, re-enable access for the new copy. Your existing index is preserved.
+RayFind cannot see your files until it has Full Disk Access. Open *System Settings → Privacy & Security → Full Disk Access*, enable the toggle next to **RayFind**, then press **Check Again** in the panel. Do not drag `RayFind.app` elsewhere or rebuild it between enabling the toggle and clicking **Check Again**; if you do, re-enable access for the new copy. Your existing index is preserved.
 
 ### After an update or rebuild, macOS asks for Full Disk Access again
 
-Ad-hoc signatures change whenever the app is rebuilt, so macOS treats it as a new app and asks for permission again. Enable RayFind again in *Full Disk Access* and click **Ricontrolla**: the existing index is reused (or rebuilt once in the background if the indexing scope changed), it is not lost.
+Ad-hoc signatures change whenever the app is rebuilt, so macOS treats it as a new app and asks for permission again. Enable RayFind again in *Full Disk Access* and click **Check Again**: the existing index is reused (or rebuilt once in the background if the indexing scope changed), it is not lost.
 
 ### An external drive does not appear in results
 
-Check that **Indicizza i volumi esterni (pennette, dischi USB)** is enabled in RayFind Settings and that the disk is mounted in Finder. Newly mounted volumes are scanned automatically; you can also reopen Settings and choose **Reindicizza tutto** if the drive was plugged in before enabling the option.
+Check that **Index external volumes (USB sticks, external disks)** is enabled in RayFind Settings and that the disk is mounted in Finder. Newly mounted volumes are scanned automatically; you can also reopen Settings and choose **Reindex everything** if the drive was plugged in before enabling the option.
 
 ## Usage
 

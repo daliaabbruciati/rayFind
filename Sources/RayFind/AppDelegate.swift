@@ -164,23 +164,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
-        let openItem = NSMenuItem(title: "Apri RayFind", action: #selector(showPanelAction), keyEquivalent: "")
+        let openItem = NSMenuItem(title: "Open RayFind", action: #selector(showPanelAction), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
 
         menu.addItem(.separator())
 
-        let reindexItem = NSMenuItem(title: "Reindicizza tutto", action: #selector(reindexAction), keyEquivalent: "")
+        let reindexItem = NSMenuItem(title: "Reindex everything", action: #selector(reindexAction), keyEquivalent: "")
         reindexItem.target = self
         menu.addItem(reindexItem)
 
-        let settingsItem = NSMenuItem(title: "Impostazioni…", action: #selector(settingsAction), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(settingsAction), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "Esci da RayFind", action: #selector(quitAction), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit RayFind", action: #selector(quitAction), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 

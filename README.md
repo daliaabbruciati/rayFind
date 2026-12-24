@@ -10,9 +10,7 @@
 
 RayFind is a minimal, Spotlight-style launcher for macOS that finds files and apps by name in **Downloads, Documents, Desktop and Applications**, plus **external drives** (USB sticks, SD cards, external SSDs). It keeps its own SQLite index, so it does not depend on Spotlight — which often fails or is slow on external volumes, especially exFAT/FAT32 drives.
 
-```
-⌥⌘Space  →  type  →  ⏎
-```
+<a href="https://www.producthunt.com/products/rayfind?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-rayfind" target="_blank" rel="noopener noreferrer"><img alt="RayFind - Find any Mac file or app at light speed even on USB drives | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1378565&amp;theme=light&amp;t=1798115544353"></a>
 
 ## Features
 

@@ -1,12 +1,13 @@
 # RayFind 🔍
 
-### Every file, at light speed.
+## Every file, at light speed.
 
 <img width="2688" height="1512" alt="Gemini_Generated_Image_6ee407cdf16f899d" src="https://github.com/user-attachments/assets/580e18e1-865f-4615-96a6-85dbafb3e587" />
 
 [![CI](https://github.com/daliaabbruciati/rayFind/actions/workflows/ci.yml/badge.svg)](https://github.com/daliaabbruciati/rayFind/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Platform: macOS 14+](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey.svg)](#requirements)
+<a href="https://buymeacoffee.com/daliaabbr" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="29"></a> [![PayPal](https://img.shields.io/badge/Donate-PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/daliaabbruciati)
 
 RayFind is a minimal, Spotlight-style launcher for macOS that finds files and apps by name in **Downloads, Documents, Desktop and Applications**, plus **external drives** (USB sticks, SD cards, external SSDs). It keeps its own SQLite index, so it does not depend on Spotlight — which often fails or is slow on external volumes, especially exFAT/FAT32 drives.
 
@@ -208,3 +209,7 @@ Copyright 2026 Dalia Abbruciati — see [NOTICE](NOTICE).
 - Excluded folder names are case-sensitive, like the macOS filesystem.
 - Rebuilding to a different path may require granting Full Disk Access again.
 - Local builds are ad-hoc signed and not notarized by Apple.
+
+
+## ☕️ Thank U
+<a href="https://buymeacoffee.com/daliaabbr" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="29"></a> [![PayPal](https://img.shields.io/badge/Donate-PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/daliaabbruciati)

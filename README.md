@@ -177,6 +177,6 @@ macOS 14 Sonoma or later. To build: Xcode or the Command Line Tools (`xcode-sele
 
 ---
 
-## ☕️ Thank U
+## If RayFind saves you time
 
 <a href="https://buymeacoffee.com/daliaabbr" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="29"></a> [![PayPal](https://img.shields.io/badge/Donate-PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/daliaabbruciati)

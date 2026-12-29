@@ -1,24 +1,25 @@
-# RayFind
+<img width="2688" height="1512" alt="Gemini_Generated_Image_6ee407cdf16f899d" src="https://github.com/user-attachments/assets/580e18e1-865f-4615-96a6-85dbafb3e587" />
 
-**An offline file launcher for macOS that actually finds files on exFAT USB drives and SD cards.**
+<div align="center">
 
-Spotlight often skips, stalls on, or never finishes indexing exFAT/FAT32 volumes — the format used by most USB sticks and camera SD cards. RayFind keeps its own SQLite index of file names, scans external drives the moment you plug them in, and needs zero network access.
+
+<h3 align="center">An offline file launcher for macOS that actually finds files on exFAT USB drives and SD cards.</h3>
+<p align="center">Spotlight often skips, stalls on, or never finishes indexing exFAT/FAT32 volumes — the format used by most USB sticks and camera SD cards. RayFind keeps its own SQLite index of file names, scans external drives the moment you plug them in, and needs zero network access.</p>
 
 [![CI](https://github.com/daliaabbruciati/rayFind/actions/workflows/ci.yml/badge.svg)](https://github.com/daliaabbruciati/rayFind/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Platform: macOS 14+](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey.svg)](#requirements)
-
-<img width="2688" height="1512" alt="Gemini_Generated_Image_6ee407cdf16f899d" src="https://github.com/user-attachments/assets/580e18e1-865f-4615-96a6-85dbafb3e587" />
-
-```
-⌥⌘Space  →  type  →  ⏎ open  ·  ⌘Y Quick Look
-```
+</div>
 
 RayFind is a 2.6 MB native Swift app with no third-party dependencies. On the author's Mac (v0.1.1) the index holds **24,751 file names** across Desktop, Downloads and the Applications folders — and it indexes any exFAT USB drive or SD card the moment you plug it in.
 
 <a href="https://www.producthunt.com/products/rayfind?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-rayfind" target="_blank" rel="noopener noreferrer"><img alt="RayFind - Find any Mac file or app at light speed even on USB drives | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1378565&amp;theme=light&amp;t=1798115544353"></a>
 
+
+
 ## Install
+
+### Homebrew
 
 ```bash
 brew trust --cask daliaabbruciati/tap/rayfind   # Homebrew 7+: allow this third-party cask
@@ -27,6 +28,7 @@ brew install --cask daliaabbruciati/tap/rayfind
 
 The cask installs `RayFind.app` and clears the quarantine flag for you. The binary is **ad-hoc signed, not notarized by Apple**, so the first launch may still need *right-click → Open*. On Homebrew versions without `brew trust`, skip the first line.
 
+### Manual
 Prefer a manual install? Download `RayFind-<version>-macOS-universal.zip` (Intel + Apple Silicon, macOS 14+) from the [Releases page](https://github.com/daliaabbruciati/rayFind/releases/latest), unzip it and move `RayFind.app` to `/Applications`. To clear Gatekeeper in one command:
 
 ```bash
